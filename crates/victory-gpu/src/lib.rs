@@ -120,6 +120,9 @@ pub mod timeline;
 pub mod titlewrite;
 #[cfg(windows)]
 mod upload;
+/// (ROBBIE) The upload pool in [4 GiB, 2^37), reserved before the range fills up.
+#[cfg(windows)]
+pub use upload::reserve_pool as reserve_upload_pool;
 #[cfg(windows)]
 mod watch;
 #[cfg(windows)]

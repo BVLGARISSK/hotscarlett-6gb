@@ -1193,6 +1193,8 @@ fn create() -> windows::core::Result<Host> {
                 tracing::warn!("crash tracing asked for and not there: no device-removed data settings");
             }
         }
+        // (ROBBIE) Before the driver takes address space: the upload pool (once).
+        crate::upload::reserve_pool();
         let mut device: Option<ID3D12Device> = None;
         // Diagnostics: the software adapter, on which a shader's wild access
         // is an access violation in this process (a crash report with the

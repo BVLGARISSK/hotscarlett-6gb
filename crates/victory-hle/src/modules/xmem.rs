@@ -91,6 +91,9 @@ pub extern "system" fn XMemVirtualAlloc(
     flags: u64,
     protect: u32,
 ) -> *mut c_void {
+    // (ROBBIE) The layer's upload pool in [4 GiB, 2^37) before the title's memory and the
+    // host device take the range (once; nothing after the first call).
+    victory_gpu::reserve_upload_pool();
     // (V2, `VICTORY_SOFT_VIEWS`) The host acts on what it has mapped there.
     if !base.is_null() {
         soft::title_asks(base as usize, size);

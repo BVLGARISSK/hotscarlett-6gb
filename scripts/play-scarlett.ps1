@@ -54,6 +54,7 @@ param(
     [switch]$Beside,
     [int]$BackMaxKB = -1,
     [switch]$PortConstants,
+    [string]$Extra = '',
     [hashtable]$More = @{}
 )
 $ErrorActionPreference = 'Stop'
@@ -139,6 +140,11 @@ if ($Beside) { $set.VICTORY_COPY_BESIDE = '1'; $set.VICTORY_STORE_BESIDE = '1'; 
 if ($BackMaxKB -ge 0) { $set.VICTORY_GPU_BACK_MAX_KB = [string]$BackMaxKB; $tests += "BackMaxKB=$BackMaxKB" }
 if ($PortConstants) { $set.VICTORY_PORT_CONSTANTS = '1'; $tests += 'PortConstants' }
 Write-Host ('Test switches: ' + $(if ($tests) { $tests -join ', ' } else { 'none (plain start)' }))
+# -Extra "NAME=value;NAME=value": any settings, last word (like -More, but works through powershell -File)
+foreach ($pair in ($Extra -split ';')) {
+    if ($pair -match '^\s*(\w+)\s*=(.*)$') { $set[$Matches[1]] = $Matches[2].Trim(); $tests += $pair.Trim() }
+}
+if ($Extra) { Write-Host ("With -Extra: " + $Extra) }
 foreach ($k in $More.Keys) { $set[$k] = [string]$More[$k] }
 foreach ($k in $set.Keys) { Set-Item -Path "Env:$k" -Value $set[$k] }
 
