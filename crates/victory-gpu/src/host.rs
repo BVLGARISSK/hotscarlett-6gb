@@ -1196,6 +1196,11 @@ fn create() -> windows::core::Result<Host> {
         // (ROBBIE) Before the driver takes address space: the upload pool (once).
         crate::upload::reserve_pool();
         crate::upload::map_range_once("right before the host device was made");
+        // (ROBBIE, diagnostics) `VICTORY_PROBE_CUDA=1`: CUDA started by itself first, to see what its
+        // start takes of [4 GiB, 2^37) apart from the device.
+        if std::env::var("VICTORY_PROBE_CUDA").is_ok_and(|v| v.trim() == "1") {
+            crate::upload::probe_cuda();
+        }
         let mut device: Option<ID3D12Device> = None;
         // Diagnostics: the software adapter, on which a shader's wild access
         // is an access violation in this process (a crash report with the
