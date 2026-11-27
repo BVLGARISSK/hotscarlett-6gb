@@ -18,15 +18,19 @@
 #              moment. Off by default until that is fixed.
 # -NoPrecompile  skip the step below
 # -OnlyPrecompile  do the step below and stop, without starting the game
-# Test switches (ROBBIE wip-perf; all off by default, one at a time against the plain start):
+# ROBBIE wip-perf (measured 2026-11-27 on an RTX 5070 Ti / 9800X3D, standing on the dock after loading a save:
+# 120-130 ms a frame before, 36 ms after; the upload pool itself is in the build, VICTORY_UPLOAD_POOL_MB):
+# -NoBeside      the title's writes next to the write guards open the guarded block, as before (on by default:
+#                VICTORY_COPY_BESIDE=1, VICTORY_STORE_BESIDE=1; guard-lock waits 38 -> 8 ms a frame)
+# -BackMaxKB n   shader writes to ranges over n KiB are not copied back into title memory (default 256: copy-back
+#                23 -> 1 MB a frame, 45 -> 36 ms a frame; -1 copies everything back, as before)
+# -NoWaterFix    draw the two water light programs (they put dark tiles on the water on NVIDIA; left out by
+#                default: VICTORY_SKIP_PIPELINES, diag build)
 # -RefreshEach   VICTORY_REFRESH_ONCE=0: host copies refreshed at each use, not once per list (picture fix for
 #                stretched meshes in some forks; may cost time)
-# -Beside        VICTORY_COPY_BESIDE=1 and VICTORY_STORE_BESIDE=1: the title's writes next to the write guards
-#                are done beside them instead of opening the guarded block
-# -BackMaxKB n   VICTORY_GPU_BACK_MAX_KB=n: shader writes to ranges over n KiB are not copied back into title
-#                memory (less copy-back; can break effects the CPU reads back). Try 256, then 64.
-# -PortConstants VICTORY_PORT_CONSTANTS=1 (Yaekai): the title's 32-bit graphics heap is used in place by the card
-#                instead of being copied up each frame
+# -PortConstants VICTORY_PORT_CONSTANTS=1 (Yaekai): the title's 32-bit graphics heap used in place by the card
+#                (measured slower here: the card reads it from system memory, 150 ms a frame)
+# -Extra "NAME=value;NAME=value"  any settings, last word
 # -More        other settings, last word: -More @{ VICTORY_LOG = 'warn' }
 #
 # Before the game starts, the game's shaders are translated ahead (victory.exe shaders <shaders.rpf>) whenever
@@ -51,8 +55,9 @@ param(
     [switch]$NoPrecompile,
     [switch]$OnlyPrecompile,
     [switch]$RefreshEach,
-    [switch]$Beside,
-    [int]$BackMaxKB = -1,
+    [switch]$NoBeside,
+    [int]$BackMaxKB = 256,
+    [switch]$NoWaterFix,
     [switch]$PortConstants,
     [string]$Extra = '',
     [hashtable]$More = @{}
@@ -136,10 +141,11 @@ if ($AutoStart) {
 }
 $tests = @()
 if ($RefreshEach) { $set.VICTORY_REFRESH_ONCE = '0'; $tests += 'RefreshEach' }
-if ($Beside) { $set.VICTORY_COPY_BESIDE = '1'; $set.VICTORY_STORE_BESIDE = '1'; $tests += 'Beside' }
+if (-not $NoBeside) { $set.VICTORY_COPY_BESIDE = '1'; $set.VICTORY_STORE_BESIDE = '1'; $tests += 'Beside' }
 if ($BackMaxKB -ge 0) { $set.VICTORY_GPU_BACK_MAX_KB = [string]$BackMaxKB; $tests += "BackMaxKB=$BackMaxKB" }
+if (-not $NoWaterFix) { $set.VICTORY_SKIP_PIPELINES = '5dc3b25986622949,6f225b641c5b0708'; $tests += 'WaterFix' }
 if ($PortConstants) { $set.VICTORY_PORT_CONSTANTS = '1'; $tests += 'PortConstants' }
-Write-Host ('Test switches: ' + $(if ($tests) { $tests -join ', ' } else { 'none (plain start)' }))
+Write-Host ('Switches: ' + $(if ($tests) { $tests -join ', ' } else { 'none (plain start)' }))
 # -Extra "NAME=value;NAME=value": any settings, last word (like -More, but works through powershell -File)
 foreach ($pair in ($Extra -split ';')) {
     if ($pair -match '^\s*(\w+)\s*=(.*)$') { $set[$Matches[1]] = $Matches[2].Trim(); $tests += $pair.Trim() }
