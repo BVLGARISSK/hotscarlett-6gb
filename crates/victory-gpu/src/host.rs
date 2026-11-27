@@ -1195,6 +1195,7 @@ fn create() -> windows::core::Result<Host> {
         }
         // (ROBBIE) Before the driver takes address space: the upload pool (once).
         crate::upload::reserve_pool();
+        crate::upload::map_range_once("right before the host device was made");
         let mut device: Option<ID3D12Device> = None;
         // Diagnostics: the software adapter, on which a shader's wild access
         // is an access violation in this process (a crash report with the
@@ -1209,6 +1210,8 @@ fn create() -> windows::core::Result<Host> {
             crate::tdr::log();
         }
         let device = device.ok_or_else(windows::core::Error::empty)?;
+        // (ROBBIE) What the driver took of [4 GiB, 2^37) by now.
+        crate::upload::map_range_once("right after the host device was made");
         // Before anything is made with it (`VICTORY_RECORD`).
         #[cfg(feature = "diagnostics")]
         crate::replay::record::from_env(&device);

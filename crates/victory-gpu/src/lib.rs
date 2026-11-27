@@ -123,6 +123,9 @@ mod upload;
 /// (ROBBIE) The upload pool in [4 GiB, 2^37), reserved before the range fills up.
 #[cfg(windows)]
 pub use upload::reserve_pool as reserve_upload_pool;
+/// (ROBBIE) The [4 GiB, 2^37) map at a moment of the run, into the log.
+#[cfg(windows)]
+pub use upload::map_range_once;
 #[cfg(windows)]
 mod watch;
 #[cfg(windows)]
