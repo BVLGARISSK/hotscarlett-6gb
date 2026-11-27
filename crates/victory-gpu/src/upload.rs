@@ -178,7 +178,27 @@ impl Upload {
             Some(place) => place,
             None => {
                 let blocks = n.max(ARENA / BLOCK);
-                let at = reserve(blocks * BLOCK)?;
+                let Some(at) = reserve(blocks * BLOCK) else {
+                    // (ROBBIE) No room left in [4 GiB, 2^37) (other code in
+                    // the process, NVIDIA's DLSS and Streamline among them,
+                    // takes address space there too). Null here ends the
+                    // title: its structure builder throws "D3D12 XDXR Error:
+                    // Failed to allocate upload buffer". Process heap memory
+                    // instead: shaders reading it by address see zeros (the
+                    // structure builder's instances), but the title goes on.
+                    static FALLBACKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                    let k = FALLBACKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    if k <= 8 || k.is_power_of_two() {
+                        tracing::warn!(
+                            bytes = blocks * BLOCK,
+                            arenas = arenas.len(),
+                            error = %std::io::Error::last_os_error(),
+                            fallbacks = k,
+                            "no room for lists' upload memory below 2^37: process heap memory instead"
+                        );
+                    }
+                    return Some(Upload(Kind::Heap(vec![0; len])));
+                };
                 crate::shadow::register(at, at as u64, (blocks * BLOCK) as u64);
                 tracing::info!(at = format_args!("{at:#x}"), bytes = blocks * BLOCK, "memory for lists' uploads, where shaders reach it by address");
                 arenas.push(Arena { at, taken: vec![false; blocks] });
