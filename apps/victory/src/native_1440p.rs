@@ -111,6 +111,12 @@ pub(crate) fn output_1440p(scale: f32) -> Result<Vec<Edit>, String> {
     ])
 }
 
+/// The temporal pass's scene scale alone (DLSS at the stock 4K output:
+/// the output and the interface stay as stock).
+pub(crate) fn temporal_scale(scale: f32) -> Edit {
+    edit(TEMPORAL_SCALE, &(2.0f32 / 3.0).to_le_bytes(), &scale.to_le_bytes(), "temporal scene scale 2/3 -> the scene's scale")
+}
+
 /// `VICTORY_DLSS=<mode>` (on top of [`output_1440p`]): renderer 7 (the
 /// FidelityFX path) every time it is asked; its render size code notes the
 /// FidelityFX quality mode `ffx_mode` and takes its scaled branch, whose

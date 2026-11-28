@@ -6,7 +6,9 @@
 #              Remembered in game-folder.txt next to the repository's README, so later starts need no -Game.
 # -Build       diagfast (default when built: fat LTO, mimalloc), diag or release
 # -Dlss mode   DLSS through NVIDIA Streamline: dlaa, quality, balanced or performance (needs -Streamline or
-#              VICTORY_STREAMLINE_DIR: Streamline 2.14's bin\x64). The output is then 2560x1440 (OP-lite's patch)
+#              VICTORY_STREAMLINE_DIR: Streamline 2.14's bin\x64). The output stays the stock 3840x2160 (quality:
+#              scene 2560x1440, as Series X), so the interface is laid out right
+# -DlssOutput 1440  OP-lite's 2560x1440 output instead (cheaper, but HUD and tips come out 1.5 times too big)
 # -NativeKeys f  OP-lite's native keyboard and mouse with the key file f (native-keys.txt: KEY = INPUT_ACTION, ...
 #              | INPUT_MENU_ACTION, ...). Without it the keyboard is the stand-in pad (Enter = A, ...), as before
 # -DlssPreset X  the DLSS model preset for every mode (K and later: the transformer models); default: the library's
@@ -60,6 +62,7 @@ param(
     [string]$NativeKeys = '',
     [switch]$KeepSettings,
     [ValidatePattern('^[A-Oa-o]?$')][string]$DlssPreset = '',
+    [ValidateSet('4k', '1440')][string]$DlssOutput = '4k',
     [string]$Victory = '',
     [string]$Cache = '',
     [string]$Data = '',
@@ -161,6 +164,7 @@ if ($Dlss) {
         throw "-Dlss needs -Streamline <folder with sl.interposer.dll> (NVIDIA Streamline 2.14, bin\x64)"
     }
     $set.VICTORY_DLSS = $Dlss; $set.VICTORY_STREAMLINE_DIR = $Streamline; $tests += "DLSS=$Dlss"
+    if ($DlssOutput -eq '4k') { $set.VICTORY_DLSS_OUTPUT = '4k'; $tests += 'output 4K' } else { $tests += 'output 1440p' }
     if ($DlssPreset) { $set.VICTORY_DLSS_PRESET = $DlssPreset.ToUpper(); $tests += "preset $($DlssPreset.ToUpper())" }
 }
 if ($Bare) { $tests += 'Bare' }
@@ -176,7 +180,7 @@ if ($PortConstants) { $set.VICTORY_PORT_CONSTANTS = '1'; $tests += 'PortConstant
 # with DLSS, 1920x1080 in Series S mode, else 3840x2160), and its interface size (uiResolution) too; the file
 # is kept once as settings.xml.bak.
 if (-not $KeepSettings) {
-    $want = if ($Dlss) { '2560x1440' } elseif ($SeriesS) { '1920x1080' } else { '3840x2160' }
+    $want = if ($Dlss -and $DlssOutput -eq '1440') { '2560x1440' } elseif ($SeriesS) { '1920x1080' } else { '3840x2160' }
     $w, $h = $want -split 'x'
     foreach ($titleDir in @(Get-ChildItem -LiteralPath $Data -Directory -ErrorAction SilentlyContinue)) {
         $xml = Join-Path $titleDir.FullName 'storage\settings\settings.xml'

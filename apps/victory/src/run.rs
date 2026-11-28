@@ -338,7 +338,16 @@ fn patch_1440p(prepared: &mut victory_loader::PreparedImage, series_x: bool) -> 
     if !asked_1440p && asked.mode.is_none() {
         return None;
     }
-    if !asked_1440p {
+    // `VICTORY_DLSS_OUTPUT=4k` (or 2160, 3840x2160): DLSS keeps the stock
+    // 3840x2160 output; only the FidelityFX path and the scene scale are
+    // patched, so the interface keeps the 4K layout it is drawn for (with
+    // the 1440p output, HUD draws projected on the legacy 4K canvas came out
+    // 1.5 times too big).
+    let output_4k = !asked_1440p
+        && asked.mode.is_some()
+        && std::env::var("VICTORY_DLSS_OUTPUT")
+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "4k" | "2160" | "2160p" | "3840x2160"));
+    if !asked_1440p && !output_4k {
         println!("display        VICTORY_DLSS: the 2560x1440 output is patched in as with VICTORY_NATIVE_1440P=1");
     }
     let refuse = |why: String| {
@@ -365,6 +374,38 @@ fn patch_1440p(prepared: &mut victory_loader::PreparedImage, series_x: bool) -> 
         return refuse(format!("the image differs from the stock one: {why}"));
     }
     let mode = asked.mode;
+    if let (true, Some(m)) = (output_4k, mode) {
+        const OUTPUT_4K: [u32; 2] = [3840, 2160];
+        let scale = m.scale_for(OUTPUT_4K);
+        let mut edits = crate::native_1440p::fidelityfx(scale, m.ffx_mode());
+        edits.push(crate::native_1440p::temporal_scale(scale));
+        if let Err(why) = crate::native_1440p::check(&prepared.bytes, &offset, &edits) {
+            victory_hle::streamline::refuse(format!("the FidelityFX path differs from the stock image: {why}"));
+            println!("display        DLSS left out: {why}; the title runs as stock (4K output, its own temporal pass)");
+            return None;
+        }
+        if !victory_hle::streamline::init(&asked) {
+            println!("display        DLSS not active (see the log); the title runs as stock");
+            return None;
+        }
+        let (info, bytes) = (&prepared.info, &mut prepared.bytes);
+        let offset = |rva: u32| info.rva_to_file_offset(rva).map(|o| o as usize);
+        if let Err(why) = crate::native_1440p::apply(bytes, &offset, &edits) {
+            return refuse(why);
+        }
+        for e in &edits {
+            println!("dlss patch     {:#010x} {}: {:02x?} -> {:02x?}", e.rva, e.what, e.stock, e.patched);
+        }
+        let [w, h] = OUTPUT_4K.map(|v| (v as f32 * scale) as u32);
+        println!("display        3840x2160 SDR (stock), scene {w}x{h} (scale {scale}) through the title's FidelityFX path, DLSS {} in place of its upscaler", m.name());
+        use victory_hle::streamline::plan::Mode;
+        return Some(match m {
+            Mode::Dlaa => "images/dlss-4k-dlaa",
+            Mode::Quality => "images/dlss-4k-quality",
+            Mode::Balanced => "images/dlss-4k-balanced",
+            Mode::Performance => "images/dlss-4k-performance",
+        });
+    }
     let scale = mode.map_or(1.0, |m| m.scale());
     let fidelityfx = crate::native_1440p::fidelityfx(scale, mode.map_or(0, |m| m.ffx_mode()));
     let dlss = mode.is_some()

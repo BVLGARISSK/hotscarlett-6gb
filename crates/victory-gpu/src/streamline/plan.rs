@@ -81,6 +81,29 @@ impl Mode {
         }
     }
 
+    /// The scene size for any output: the 310 SDK's ratios (1, 2/3, 0.58,
+    /// 0.5); 2560x1440 at Quality for a 3840x2160 output, as stock Series X.
+    pub fn render_for(self, output: [u32; 2]) -> [u32; 2] {
+        if output == OUTPUT_1440P {
+            return self.render_1440p();
+        }
+        let ratio = match self {
+            Mode::Dlaa => return output,
+            Mode::Quality => 2.0 / 3.0,
+            Mode::Balanced => 0.58,
+            Mode::Performance => 0.5,
+        };
+        output.map(|v| (f64::from(v) * ratio).round() as u32)
+    }
+
+    /// [`Self::scale`] for any output: half a pixel above the wanted width.
+    pub fn scale_for(self, output: [u32; 2]) -> f32 {
+        match self {
+            Mode::Dlaa => 1.0,
+            _ => (self.render_for(output)[0] as f32 + 0.5) / output[0] as f32,
+        }
+    }
+
     /// The title's render size of `output` at [`Self::scale`] (truncated, as
     /// its sizing code does).
     pub fn title_render(self, output: [u32; 2]) -> [u32; 2] {
@@ -583,5 +606,16 @@ mod tests {
         assert_eq!(stamp_ms(1_000, 11_000, 10_000_000), Some(1.0));
         assert_eq!(stamp_ms(0, 11_000, 10_000_000), None);
         assert_eq!(stamp_ms(11_000, 1_000, 10_000_000), None);
+    }
+    #[test]
+    fn four_k_output_renders_at_stock_sizes() {
+        let out = [3840, 2160];
+        assert_eq!(Mode::Quality.render_for(out), [2560, 1440]);
+        assert_eq!(Mode::Performance.render_for(out), [1920, 1080]);
+        for mode in [Mode::Quality, Mode::Performance] {
+            let s = mode.scale_for(out);
+            assert_eq!(out.map(|v| (v as f32 * s) as u32), mode.render_for(out), "{mode:?}");
+        }
+        assert_eq!(Mode::Quality.scale_for(OUTPUT_1440P), Mode::Quality.scale());
     }
 }
