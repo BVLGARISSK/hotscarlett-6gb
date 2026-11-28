@@ -11,7 +11,9 @@
 #   5. prepares the graphics (the game's pipelines) so that nothing compiles while you play: on the very first
 #      start the game opens, loads for about a minute and closes by itself, then every pipeline is built
 #      (10-30 minutes, once). After a driver or HotScarlett update only the rebuild runs again; pipelines met
-#      for the first time while playing are recorded and built at the next start;
+#      for the first time while playing are recorded and built at the next start. The first start asks whether
+#      to do this (settings.txt "prepare = yes") or to start at once ("prepare = no": only what a run drew with
+#      is built before the next start);
 #   6. starts the game.
 #
 # Options (all optional; the settings.txt line for each in brackets):
@@ -143,6 +145,22 @@ if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
     throw "No game_scarlett_master.exe in $Game. Fix the ""game ="" line in settings.txt: it is the folder of your dump."
 }
 if ((Setting 'game') -ne $Game) { SaveSetting 'game' $Game; Write-Host "Game folder saved in settings.txt: $Game" }
+
+# The graphics before the first start (step 5), asked here, before the long steps. settings.txt "prepare":
+# yes (all of them, before the first start), no (start at once; the pipelines a run
+# drew with are built before the next start, a minute or so), or empty: asked once, the answer kept there.
+$prepare = (Setting 'prepare').ToLower()
+if (-not $NoPrecompile -and $prepare -notin 'yes', 'no') {
+    Write-Host ''
+    Write-Host 'How do you want to start?' -ForegroundColor Cyan
+    Write-Host '  1  Prepare all graphics now (recommended): 10-30 minutes once, then smooth from the first time you play.'
+    Write-Host '  2  Start as soon as possible: the game opens now, but stutters while its graphics compile during'
+    Write-Host '     the first sessions (what you met gets prepared before each next start).'
+    do { $answer = (Read-Host 'Type 1 or 2 and press Enter (Enter alone = 1)').Trim() } while ($answer -notin '', '1', '2')
+    $prepare = if ($answer -eq '2') { 'no' } else { 'yes' }
+    SaveSetting 'prepare' $prepare
+    Write-Host "Saved in settings.txt (prepare = $prepare); change it there any time."
+}
 
 # 3. Build when the source changed (cargo finds out by itself; nothing changed: a second or two).
 $features = if ($Build -eq 'release') { 'mimalloc' } else { 'diagnostics,mimalloc' }
@@ -311,7 +329,11 @@ $console = if ($SeriesS) { 'series-s' } else { 'series-x' }
 
 # 5. Graphics prepared ahead: the game's pipelines built before it starts, in processes of their own (a driver
 # compiler that crashes costs one pipeline, not the game). The first start learns them by booting the game once.
-if (-not $NoPrecompile) {
+if (-not $NoPrecompile -and $prepare -eq 'no') {
+    & $Victory warm --used
+    if ($LASTEXITCODE -ne 0) { Write-Warning 'Preparing the graphics did not finish; what is missing compiles while playing.' }
+}
+if (-not $NoPrecompile -and $prepare -eq 'yes') {
     $known = Join-Path $Cache 'pipelines\known-pipelines.bin'
     if (-not (Test-Path -LiteralPath $known) -or (Get-Item -LiteralPath $known).Length -lt 1MB) {
         Write-Host ''

@@ -43,8 +43,14 @@ reports are welcome.
 3. **Double-click `Play-HotScarlett.cmd`** in the HotScarlett folder. The first time, it asks for your dump's
    folder.
 
-That's all. **The first start takes a while, once** (about 20–45 minutes in all), so that the game runs
-smoothly from the first time you play:
+That's all. On the first start it asks how you want to start:
+
+- **1, prepare all graphics now (recommended):** the first start takes a while, once (about 20–45 minutes in
+  all), and the game runs smoothly from the first time you play;
+- **2, start as soon as possible:** the game opens after the build and shader steps, but stutters while its
+  graphics compile during the first sessions. What you met gets prepared before each next start.
+
+The answer is saved as `prepare = yes` or `no` in `settings.txt`. With 1, the first start:
 
 1. it **builds** HotScarlett (5–15 minutes);
 2. it **translates the game's shaders** (a few minutes);
@@ -66,6 +72,7 @@ want, save, and start again.
 | Setting | Values | What it does |
 |---|---|---|
 | `game` | a folder | your dump (filled in for you on the first start) |
+| `prepare` | `yes` or `no` | build all graphics before playing (asked on the first start, see above) |
 | `console` | `x` or `s` | Series X: 3840×2160, best picture. Series S: 1920×1080, much lighter (8 GB cards, 16 GB RAM) |
 | `dlss` | `off`, `quality`, `balanced`, `performance`, `dlaa` | NVIDIA RTX only, Series X mode. See [DLSS](#dlss) |
 | `streamline` | a folder | where NVIDIA Streamline is (needed for DLSS) |

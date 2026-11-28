@@ -1,6 +1,10 @@
 # HotScarlett settings. Edit with Notepad, save, then double-click Play-HotScarlett.cmd.
 # Lines starting with # are notes. Leave a value empty for the default.
 
+# Graphics prepared before playing: yes (10-30 minutes once, then smooth from the first time you play),
+# no (start at once; stutters while graphics compile in the first sessions). Empty: you are asked once.
+prepare =
+
 # Your own dump: the folder with game_scarlett_master.exe. Empty: you are asked to pick it on the first start.
 game =
 
