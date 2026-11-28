@@ -7,8 +7,12 @@
 #   3. builds hotscarlett.exe if the source changed (needs Rust and the C++ build tools; see README.md);
 #      a start with nothing changed skips this in a second or two;
 #   4. translates the game's shaders ahead when needed (first start, new build, ray tracing switched):
-#      a few minutes, once; later starts go straight to the game;
-#   5. starts the game.
+#      a few minutes, once;
+#   5. prepares the graphics (the game's pipelines) so that nothing compiles while you play: on the very first
+#      start the game opens, loads for about a minute and closes by itself, then every pipeline is built
+#      (10-30 minutes, once). After a driver or HotScarlett update only the rebuild runs again; pipelines met
+#      for the first time while playing are recorded and built at the next start;
+#   6. starts the game.
 #
 # Options (all optional; the settings.txt line for each in brackets):
 # -Game dir        your dump: the folder with game_scarlett_master.exe [game]
@@ -34,7 +38,7 @@
 # -AutoStart       presses through the start screens by itself
 # -NoProbeRays     with ray tracing off, the light probes not activated (bushes and palms then glow violet)
 # -Hooks / -NoHooks  the memory hooks: faster, but a few small textures can show old contents for a moment
-# -NoPrecompile / -OnlyPrecompile  skip step 4 / do only step 4
+# -NoPrecompile / -OnlyPrecompile  skip steps 4 and 5 / do only steps 4 and 5
 # -RefreshEach     host copies refreshed at each use, not once per list
 # -NoBeside        the title's writes next to the write guards open the guarded block, as before
 # -BackMaxKB n     shader writes to ranges over n KiB are not copied back (default 256; -1: all)
@@ -217,6 +221,8 @@ if ($Hooks -and -not $NoHooks) {
 }
 if (-not $NoProbeRays -and -not $RayTracing) { $set.VICTORY_PROBE_RAYS = '1' }
 if ($RayTracing) { $set.VICTORY_BVH_BUILDER = '1' }
+# Every pipeline the game creates is written down (step 5 builds them before the next start).
+$set.VICTORY_PIPELINE_BOOK = '1'
 if ($Panel) { $set.VICTORY_PANEL = '1' }
 if ($AutoStart) {
     $set.VICTORY_AUTO_INPUT = 'd>=15,rep(A,1,d<10),w3,d>=20,w1,rep(A,1,d>=35),w1.5,Down,w7,Down,w0.6,A,w1.5,A,w0.7,Down,w0.5,A,w0.7,Down,w0.5,A'
@@ -301,9 +307,28 @@ if (-not $NoPrecompile -and $have -ne $stamp) {
         Write-Warning "No shaders.rpf in ${Game}: the shaders will be translated while playing."
     }
 }
-if ($OnlyPrecompile) { exit 0 }
-
 $console = if ($SeriesS) { 'series-s' } else { 'series-x' }
+
+# 5. Graphics prepared ahead: the game's pipelines built before it starts, in processes of their own (a driver
+# compiler that crashes costs one pipeline, not the game). The first start learns them by booting the game once.
+if (-not $NoPrecompile) {
+    $known = Join-Path $Cache 'pipelines\known-pipelines.bin'
+    if (-not (Test-Path -LiteralPath $known) -or (Get-Item -LiteralPath $known).Length -lt 1MB) {
+        Write-Host ''
+        Write-Host 'First start: preparing the graphics, so nothing has to compile while you play.' -ForegroundColor Cyan
+        Write-Host 'The game opens, loads for about a minute and closes by itself. Then the graphics are built:' -ForegroundColor Cyan
+        Write-Host 'about 10-30 minutes, only this once. Please don''t close anything meanwhile.' -ForegroundColor Cyan
+        $env:VICTORY_PREPARE = '1'
+        & $Victory run $exe --console $console --execute
+        $code = $LASTEXITCODE
+        Remove-Item Env:VICTORY_PREPARE
+        if ($code -eq 3) { Write-Warning 'The game took long to load; going on with what it made.' }
+        elseif ($code -ne 0) { Write-Warning "The preparing start ended with code $code; going on (the rest compiles while playing)." }
+    }
+    & $Victory warm
+    if ($LASTEXITCODE -ne 0) { Write-Warning 'Preparing the graphics did not finish; what is missing compiles while playing.' }
+}
+if ($OnlyPrecompile) { exit 0 }
 Write-Host ("{3} mode, {0} build, ray tracing {1}, memory hooks {2}" -f $Build, $(if ($RayTracing) { 'on' } else { 'off' }), $(if ($Hooks -and -not $NoHooks) { 'on' } else { 'off' }), $(if ($SeriesS) { 'Series S' } else { 'Series X' }))
 Write-Host "Cache: $Cache"
 Write-Host 'F3 shows the stats panel. Close the game window to stop.'

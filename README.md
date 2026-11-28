@@ -43,14 +43,20 @@ reports are welcome.
 3. **Double-click `Play-HotScarlett.cmd`** in the HotScarlett folder. The first time, it asks for your dump's
    folder.
 
-That's all. The first start takes a while, once:
+That's all. **The first start takes a while, once** (about 20–45 minutes in all), so that the game runs
+smoothly from the first time you play:
 
-- it **builds** HotScarlett (5–15 minutes);
-- it **translates the game's shaders** (a few minutes);
-- in the game's first minutes, the window title says `COMPILING SHADERS (n left)` while the rest are made.
-  Expect stutter until it says `WARMED UP`.
+1. it **builds** HotScarlett (5–15 minutes);
+2. it **translates the game's shaders** (a few minutes);
+3. it **prepares the graphics**: the game opens, loads for about a minute and **closes by itself**, then all
+   of its graphics pipelines are built (10–30 minutes, with a progress line). Don't close anything meanwhile.
 
-Later starts skip all of that and go straight to the game.
+Later starts skip all of that and go straight to the game. After a graphics driver update, or an update of
+HotScarlett, step 3 runs again by itself, without opening the game.
+
+> **NVIDIA cards:** set **Shader Cache Size** to **10 GB** or **Unlimited** (NVIDIA Control Panel →
+> Manage 3D settings). The prepared graphics are kept in the driver's cache, and the default size can be
+> too small to keep them all.
 
 ## Settings
 
@@ -127,7 +133,8 @@ RAM 25.1 GB  VRAM 10.1/14.9 GB  SHARED 5.2
 |---|---|
 | "Rust is not installed" | Do step 1 of the quick start, then open a new window. |
 | The build fails | Make sure the C++ build tools are installed (step 1). Update with `git pull`, and try again. |
-| It compiles shaders at every start | Don't move or delete `%LOCALAPPDATA%\HotScarlett\cache`. Changing `ray_tracing` or updating HotScarlett makes it translate again, once. |
+| It compiles shaders at every start | Don't move or delete `%LOCALAPPDATA%\HotScarlett\cache`. Changing `ray_tracing` or updating HotScarlett makes it translate again, once. On NVIDIA, raise the driver's Shader Cache Size (see the quick start). |
+| `COMPILING SHADERS` shows in the game | A place or setting met for the first time (DLSS, Series S). Its pipelines are recorded, and built before the next start. |
 | Crash with "not enough memory resources" | Use `console = s`, and close other programs. 8 GB cards and 16 GB PCs need Series S mode. |
 | Black or frozen window at first | Wait: the first start translates shaders. The window title shows progress. |
 | The interface is too big | Start once with the default settings: the launcher sets the game's saved screen size to match. |

@@ -17,9 +17,18 @@ the curious.
 4. **Shaders ahead.** On the first start, after a new build, and after switching ray tracing, it translates
    every shader in `shaders.rpf` before the game opens: a few minutes. They're kept in the cache, so later
    starts skip this.
-5. **Game settings.** It sets the game's saved screen and interface size to the output size (3840×2160, or
+5. **Graphics prepared.** It builds every pipeline the game uses (a shader with its render settings, compiled
+   by your graphics driver) before the game starts, in separate processes. A driver compiler that crashes then
+   costs one pipeline, not the game. Two parts:
+   - **The first start only:** the game boots once with `VICTORY_PREPARE=1`. It creates its ~84,000
+     pipelines within about a minute; HotScarlett writes them down (`<cache>\pipelines\known-pipelines.bin`)
+     and closes the game when no new one has come for 20 seconds.
+   - **Every start:** `hotscarlett warm` builds what isn't built for this driver and this HotScarlett yet.
+     This takes 10–30 minutes the first time and after a driver update, and a second otherwise.
+     Pipelines first met while playing are recorded and built at the next start.
+6. **Game settings.** It sets the game's saved screen and interface size to the output size (3840×2160, or
    1920×1080 in Series S mode), so the interface fits. It saves the original once, as `settings.xml.bak`.
-6. **Start.** It starts the game with the tuned settings for the layer.
+7. **Start.** It starts the game with the tuned settings for the layer.
 
 ## Where things are
 

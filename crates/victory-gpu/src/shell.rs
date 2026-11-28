@@ -139,8 +139,19 @@ pub fn caption(name: &str, fps: f64, draws: f64, making: u64) -> String {
     } else {
         format!(" | {name}")
     };
-    let state = if making > 0 { format!("COMPILING SHADERS ({making} left)") } else { "WARMED UP".to_owned() };
+    let state = if preparing() {
+        "PREPARING GRAPHICS, ONE TIME: THE GAME CLOSES BY ITSELF".to_owned()
+    } else if making > 0 {
+        format!("COMPILING SHADERS ({making} left)")
+    } else {
+        "WARMED UP".to_owned()
+    };
     format!("{}{game} | {fps:.1} FPS | {ms} ms | {draws:.0} draws | {state}", crate::PRODUCT)
+}
+
+/// Whether this is the one-time preparing start (`VICTORY_PREPARE=1`).
+fn preparing() -> bool {
+    std::env::var_os("VICTORY_PREPARE").is_some_and(|v| v == "1")
 }
 
 /// The game's name in a window's text: the text itself, but for a

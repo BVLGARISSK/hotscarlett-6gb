@@ -59,6 +59,10 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
         .collect();
     all.sort_by_key(|&n| (!early.contains(keys[n].as_str()), &keys[n]));
     all.truncate(limit.unwrap_or(usize::MAX));
+    if all.is_empty() {
+        println!("Graphics prepared ({} pipelines).", keys.len());
+        return Ok(());
+    }
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     let jobs = jobs.unwrap_or(cores * 2 / 3).max(1);
     println!(
@@ -90,7 +94,14 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
                             state.1 += usize::from(!there);
                             let count = state.0.len();
                             if count % 1000 == 0 {
-                                println!("{count} of {}, {:.0} s", all.len(), began.elapsed().as_secs_f64());
+                                let secs = began.elapsed().as_secs_f64();
+                                let left = secs / count as f64 * all.len().saturating_sub(count) as f64;
+                                println!(
+                                    "Preparing graphics: {count} of {} ({:.0}%), about {:.0} min left",
+                                    all.len(),
+                                    100.0 * count as f64 / all.len().max(1) as f64,
+                                    (left / 60.0).ceil()
+                                );
                             }
                             drop(state);
                             let _ = writeln!(lock(&done_out), "{fingerprint} {}", keys[n]);
