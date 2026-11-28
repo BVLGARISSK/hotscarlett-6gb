@@ -24,8 +24,11 @@
 #                VICTORY_COPY_BESIDE=1, VICTORY_STORE_BESIDE=1; guard-lock waits 38 -> 8 ms a frame)
 # -BackMaxKB n   shader writes to ranges over n KiB are not copied back into title memory (default 256: copy-back
 #                23 -> 1 MB a frame, 45 -> 36 ms a frame; -1 copies everything back, as before)
-# -NoWaterFix    draw the two water light programs (they put dark tiles on the water on NVIDIA; left out by
-#                default: VICTORY_SKIP_PIPELINES, diag build)
+# -NoWaterFix    the water's shader fixes off (VICTORY_WATER_TILE_SLOTS=0, VICTORY_THREAD_TICKET=0): the
+#                water light's tile lists one slot a lane (fxceless cd93552) and console threads from a
+#                group counter (trustno1 854f57f) are on by default; translated again after a change
+# -SkipWaterLight  leave the two water light programs out (the old workaround: no dark slabs, but flat
+#                steel-blue water; VICTORY_SKIP_PIPELINES)
 # -RefreshEach   VICTORY_REFRESH_ONCE=0: host copies refreshed at each use, not once per list (picture fix for
 #                stretched meshes in some forks; may cost time)
 # -PortConstants VICTORY_PORT_CONSTANTS=1 (Yaekai): the title's 32-bit graphics heap used in place by the card
@@ -58,6 +61,7 @@ param(
     [switch]$NoBeside,
     [int]$BackMaxKB = 256,
     [switch]$NoWaterFix,
+    [switch]$SkipWaterLight,
     [switch]$PortConstants,
     [string]$Extra = '',
     [hashtable]$More = @{}
@@ -143,7 +147,8 @@ $tests = @()
 if ($RefreshEach) { $set.VICTORY_REFRESH_ONCE = '0'; $tests += 'RefreshEach' }
 if (-not $NoBeside) { $set.VICTORY_COPY_BESIDE = '1'; $set.VICTORY_STORE_BESIDE = '1'; $tests += 'Beside' }
 if ($BackMaxKB -ge 0) { $set.VICTORY_GPU_BACK_MAX_KB = [string]$BackMaxKB; $tests += "BackMaxKB=$BackMaxKB" }
-if (-not $NoWaterFix) { $set.VICTORY_SKIP_PIPELINES = '5dc3b25986622949,6f225b641c5b0708'; $tests += 'WaterFix' }
+if ($NoWaterFix) { $set.VICTORY_WATER_TILE_SLOTS = '0'; $set.VICTORY_THREAD_TICKET = '0'; $tests += 'NoWaterFix' }
+if ($SkipWaterLight) { $set.VICTORY_SKIP_PIPELINES = '5dc3b25986622949,6f225b641c5b0708'; $tests += 'SkipWaterLight' }
 if ($PortConstants) { $set.VICTORY_PORT_CONSTANTS = '1'; $tests += 'PortConstants' }
 Write-Host ('Switches: ' + $(if ($tests) { $tests -join ', ' } else { 'none (plain start)' }))
 # -Extra "NAME=value;NAME=value": any settings, last word (like -More, but works through powershell -File)
@@ -159,7 +164,7 @@ foreach ($k in $set.Keys) { Set-Item -Path "Env:$k" -Value $set[$k] }
 $rpf = Join-Path $Game 'shaders.rpf'
 $mark = Join-Path $Cache 'scarlett-shaders-ahead.txt'
 $built = Get-Item -LiteralPath $Victory
-$stamp = '{0}|{1}|{2}|probe={3}|rays={4}' -f $built.Length, $built.LastWriteTimeUtc.Ticks, $Build, $set['VICTORY_PROBE_RAYS'], $set['VICTORY_BVH_BUILDER']
+$stamp = '{0}|{1}|{2}|probe={3}|rays={4}|water={5}{6}' -f $built.Length, $built.LastWriteTimeUtc.Ticks, $Build, $set['VICTORY_PROBE_RAYS'], $set['VICTORY_BVH_BUILDER'], $env:VICTORY_WATER_TILE_SLOTS, $env:VICTORY_THREAD_TICKET
 $have = if (Test-Path -LiteralPath $mark) { Get-Content -LiteralPath $mark -TotalCount 1 } else { '' }
 if (-not $NoPrecompile -and $have -ne $stamp) {
     if (Test-Path -LiteralPath $rpf -PathType Leaf) {
