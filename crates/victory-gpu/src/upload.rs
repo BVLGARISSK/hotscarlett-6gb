@@ -84,7 +84,27 @@ fn range_requirements() -> windows_sys::Win32::System::Memory::MEM_ADDRESS_REQUI
 }
 
 /// Reserves the pool (once; later calls do nothing).
+/// Whether DLSS is asked for (`VICTORY_DLSS`): then NVIDIA's NGX starts CUDA when Streamline is
+/// given the device, and CUDA wants a block at the top of [4 GiB, 2^37) for itself (seen at
+/// 0x1f00000000 on an RTX 5070 Ti: a pool there first crashed CUDA in nvcuda64, Streamline failed
+/// and the scene stayed black). The pool waits for [`reserve_pool_late`] then.
+fn pool_waits() -> bool {
+    std::env::var("VICTORY_DLSS").is_ok_and(|v| !v.trim().is_empty() && v.trim() != "0")
+}
+
+static POOL_LATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The pool, after Streamline was given the device (with DLSS; without, it is there already).
+pub(crate) fn reserve_pool_late() {
+    POOL_LATE.store(true, std::sync::atomic::Ordering::Relaxed);
+    reserve_pool();
+    map_range_once("after Streamline was given the device");
+}
+
 pub fn reserve_pool() {
+    if pool_waits() && !POOL_LATE.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
     use windows_sys::Win32::System::Memory::{
         MEM_EXTENDED_PARAMETER, MEM_RESERVE, MemExtendedParameterAddressRequirements, PAGE_READWRITE, VirtualAlloc2,
     };

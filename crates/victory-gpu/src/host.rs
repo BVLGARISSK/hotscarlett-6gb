@@ -1257,6 +1257,8 @@ fn create() -> windows::core::Result<Host> {
             .flatten();
         // (fox DLSS) Streamline is given the device (`VICTORY_DLSS=dlaa`).
         crate::streamline::device_made(&device);
+        // (wip-perf) With DLSS the upload pool only now: after CUDA took its block (`upload.rs`).
+        crate::upload::reserve_pool_late();
         let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
             Type: D3D12_COMMAND_LIST_TYPE_DIRECT,
             ..Default::default()
