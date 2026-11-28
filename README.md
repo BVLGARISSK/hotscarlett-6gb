@@ -37,7 +37,7 @@ reports are welcome.
 2. **Get HotScarlett:**
 
    ```powershell
-   git clone <this repository's address> HotScarlett
+   git clone https://git.ctag-cf.com/hotdaduska/hotscarlett.git HotScarlett
    ```
 
 3. **Double-click `Play-HotScarlett.cmd`** in the HotScarlett folder. The first time, it asks for your dump's
