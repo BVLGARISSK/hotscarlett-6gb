@@ -415,6 +415,15 @@ pub fn upscaling() -> bool {
     PLAN.get().is_some()
 }
 
+/// What the panel shows of DLSS when it upscales: the mode's name and the
+/// preset letter (`None`: the library's default).
+pub fn shown() -> Option<(&'static str, Option<char>)> {
+    let asked = PLAN.get()?;
+    let mode = asked.mode?;
+    let preset = (1..=15).contains(&asked.preset).then(|| char::from(b'A' + (asked.preset - 1) as u8));
+    Some((mode.name(), preset))
+}
+
 /// The host device is made: Streamline is given it (`slSetD3DDevice`) and
 /// DLSS's options function is fetched.
 pub(crate) fn device_made(device: &ID3D12Device) {

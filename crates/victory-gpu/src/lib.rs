@@ -15,6 +15,12 @@
 //! share, [`console`] which console model the title sees. Planned:
 //! `present` (swap chain).
 
+/// The program's name, as its window and panel show it.
+pub const PRODUCT: &str = "HotScarlett";
+
+/// The version and the commit it was built from: `0.1.0 (a1b2c3d)`.
+pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (", env!("HOTSCARLETT_COMMIT"), ")");
+
 #[cfg(windows)]
 mod ambient;
 #[cfg(all(windows, feature = "diagnostics"))]

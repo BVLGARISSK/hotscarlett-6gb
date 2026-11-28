@@ -1,8 +1,9 @@
-//! Diagnostics: the run's numbers on the picture (`VICTORY_PANEL=1`; off by
-//! default; F3 shows and hides it while our window has the focus): white
-//! text on a black box in the upper left corner of what is shown, so that a
-//! screenshot carries them, with what it costs itself on the submitting
-//! thread. Made again twice a second from the counters of
+//! The run's numbers on the picture (`VICTORY_PANEL=1`; off by default; F3
+//! shows and hides it while our window has the focus): white text on a black
+//! box in the upper left corner of what is shown, so that one screenshot
+//! carries what a report needs: the build, the machine, the picture's
+//! settings, frame rate with its 1% low, what limits the frame, shaders
+//! still compiling, and memory. Made again twice a second from the counters of
 //! the frame-rate line, memory and textures; a frame itself only copies the
 //! box out of a buffer in the card's memory. Copied onto the swap chain's
 //! buffer, behind the title's picture: saved frames and the frame recorder
@@ -29,8 +30,8 @@ const EVERY: Duration = Duration::from_millis(500);
 const GLYPH: (u32, u32) = (5, 7);
 const CELL: (u32, u32) = (6, 9);
 /// Characters in a line, lines, and the box's rim in dots.
-const COLUMNS: u32 = 40;
-const LINES: u32 = 9;
+const COLUMNS: u32 = 50;
+const LINES: u32 = 8;
 const RIM: u32 = 3;
 
 /// The texts are put into one of these in turn: the card reads the others,
@@ -105,6 +106,10 @@ const fn glyph(c: u8) -> [u8; 7] {
         b'.' => [0, 0, 0, 0, 0, 0b01100, 0b01100],
         b'/' => [0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000],
         b'-' => [0, 0, 0, 0b11111, 0, 0, 0],
+        b'(' => [0b00010, 0b00100, 0b01000, 0b01000, 0b01000, 0b00100, 0b00010],
+        b')' => [0b01000, 0b00100, 0b00010, 0b00010, 0b00010, 0b00100, 0b01000],
+        b'%' => [0b11001, 0b11010, 0b00010, 0b00100, 0b01000, 0b01011, 0b10011],
+        b'<' => [0b00010, 0b00100, 0b01000, 0b10000, 0b01000, 0b00100, 0b00010],
         b' ' => [0; 7],
         _ => [0b11111, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11111],
     }
@@ -115,10 +120,15 @@ const fn size(scale: u32) -> (u32, u32) {
     ((COLUMNS * CELL.0 + 2 * RIM) * scale, (LINES * CELL.1 + 2 * RIM) * scale)
 }
 
-/// Pixels to a dot for a picture that high: a 720-line screenshot of it
-/// shows one and a third.
-fn scale(height: u32) -> u32 {
-    (height / 540).max(1)
+/// Pixels to a dot for a picture that high shown in a window `window` high
+/// (0: not known): about two of the screen's pixels a dot whatever the
+/// picture's size, so that the text reads the same with DLSS, in Series S
+/// mode or in a small window.
+fn scale(height: u32, window: u32) -> u32 {
+    if window == 0 {
+        return (height / 540).max(1);
+    }
+    ((2 * height + window / 2) / window).clamp(1, 8)
 }
 
 /// Whether a dot of the picture of `lines` is white.
@@ -208,24 +218,151 @@ impl Counters {
     }
 }
 
+/// What a line of the panel may show of a name: its letters in capitals,
+/// digits and the few signs the panel draws; makers' marks and filler words
+/// left out.
+fn plain(name: &str) -> String {
+    let mut out = name.to_ascii_uppercase();
+    for noise in ["(R)", "(TM)", "NVIDIA ", "GEFORCE ", "PROCESSOR", "CPU", "WITH RADEON GRAPHICS"] {
+        out = out.replace(noise, "");
+    }
+    // "AMD RYZEN 7 9800X3D 8-CORE" -> no core count; "@ 3.60GHZ" -> gone.
+    let out = out.split(" @").next().unwrap_or("").to_owned();
+    let words: Vec<&str> = out.split_whitespace().filter(|w| !w.ends_with("-CORE")).collect();
+    words.join(" ").chars().filter(|c| c.is_ascii_alphanumeric() || " ./-()%".contains(*c)).collect()
+}
+
+/// The processor's name, from the processor itself.
+fn cpu_name() -> &'static str {
+    static NAME: OnceLock<String> = OnceLock::new();
+    NAME.get_or_init(|| {
+        #[cfg(target_arch = "x86_64")]
+        {
+            use std::arch::x86_64::__cpuid;
+            #[allow(unused_unsafe)]
+            // SAFETY: cpuid exists on every x86-64 processor; leaves past the
+            // highest extended one are not asked.
+            let bytes: Vec<u8> = unsafe {
+                if __cpuid(0x8000_0000).eax < 0x8000_0004 {
+                    return String::new();
+                }
+                (0x8000_0002u32..=0x8000_0004)
+                    .flat_map(|leaf| {
+                        let r = __cpuid(leaf);
+                        [r.eax, r.ebx, r.ecx, r.edx].into_iter().flat_map(u32::to_le_bytes)
+                    })
+                    .collect()
+            };
+            plain(&String::from_utf8_lossy(&bytes).replace('\0', ""))
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        String::new()
+    })
+}
+
+/// The graphics card's name, its memory in GB, and the driver as its maker
+/// numbers it (NVIDIA: 610.47; others: the system's four numbers).
+fn card_line(host: &Host) -> &'static str {
+    static LINE: OnceLock<String> = OnceLock::new();
+    LINE.get_or_init(|| {
+        let Some(adapter) = host.adapter.as_ref() else { return String::new() };
+        // SAFETY: a plain query.
+        let Ok(desc) = (unsafe { adapter.GetDesc1() }) else { return String::new() };
+        let len = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
+        let name = plain(&String::from_utf16_lossy(&desc.Description[..len]));
+        let gb = (desc.DedicatedVideoMemory as f64 / (1u64 << 30) as f64).round();
+        let v = host.driver() as u64;
+        let parts = [v >> 48, (v >> 32) & 0xFFFF, (v >> 16) & 0xFFFF, v & 0xFFFF];
+        let driver = match (v, desc.VendorId) {
+            (0, _) => String::new(),
+            (_, 0x10DE) => {
+                let n = (parts[2] % 10) * 10_000 + parts[3];
+                format!("  DRV {}.{:02}", n / 100, n % 100)
+            }
+            _ => format!("  DRV {}.{}.{}.{}", parts[0], parts[1], parts[2], parts[3]),
+        };
+        format!("{name} {gb:.0}GB{driver}")
+    })
+}
+
+/// The console the title is run as, and whether its ray tracing is on.
+fn mode_words() -> String {
+    let console = match crate::console::current() {
+        crate::console::Console::SeriesX => "SERIES X",
+        crate::console::Console::SeriesS => "SERIES S",
+    };
+    let rays = if std::env::var("VICTORY_BVH_BUILDER").is_ok_and(|v| v.trim() == "1") { "RT ON" } else { "RT OFF" };
+    format!("{console}  {rays}")
+}
+
+/// The picture's line: the output's size, and the upscaler with the scene's
+/// size (`3840X2160  DLSS QUALITY K < 2560X1440`).
+fn picture_line((width, height): (u32, u32)) -> String {
+    let asked_dlss = std::env::var("VICTORY_DLSS").is_ok_and(|v| !v.trim().is_empty() && v.trim() != "0");
+    let upscaler = match crate::streamline::shown() {
+        Some((mode, preset)) => {
+            let scene = crate::streamline::plan::Mode::from_name(mode)
+                .map(|m| m.render_for([width, height]))
+                .map_or(String::new(), |[w, h]| format!(" < {w}X{h}"));
+            let preset = preset.map_or(String::new(), |p| format!(" {p}"));
+            format!("DLSS {}{preset}{scene}", mode.to_ascii_uppercase())
+        }
+        None if asked_dlss => "DLSS FAILED (SEE LOG)".to_owned(),
+        None => "GAME UPSCALER".to_owned(),
+    };
+    format!("{width}X{height}  {upscaler}")
+}
+
 /// The text. `c`: [`Counters`] per frame, `ms` a frame's time, `worst` the
-/// longest frame's, `cost` what this takes of a frame, in microseconds.
-fn text(c: &[f64; COUNTERS], ms: f64, worst: f64, cost: f64, host: &Host) -> Vec<String> {
+/// longest frame's, `low` the 1% low's frame time (0: not enough frames yet),
+/// `output` the picture's size.
+fn text(c: &[f64; COUNTERS], ms: f64, worst: f64, low: f64, output: (u32, u32), host: &Host) -> Vec<String> {
     let gb = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
-    let (working, private) = crate::copystat::process_memory();
+    let (_, private) = crate::copystat::process_memory();
     let [budget, used, _, shared] = host.video_memory().unwrap_or_default();
     let idle = (c[1] / 1e3).min(ms);
-    vec![
-        format!("FPS {:.1}  FRAME {ms:.1} MS  LONGEST {worst:.0}", 1e3 / ms.max(0.001)),
-        format!("DRAWS {:.0}  DROPPED {:.0}", c[10], c[8]),
-        format!("SUBMIT BUSY {:.1}  WAITS FOR GPU {:.1}", c[0] / 1e3, c[3] / 1e3),
-        format!("GPU BUSY {:.1}  IDLE BEHIND US {:.1}", ms - idle, c[2] / 1e3),
-        format!("RECORDING {:.0} MS  COPY BACK {:.1}", c[9] / 1e6, c[5] / 1e3),
-        format!("MB UP {:.0}  TEXTURES {:.0}  BACK {:.0}", c[7] / 1e6, c[4] / 1e6, c[6] / 1e6),
-        format!("RAM {:.1} GB  IN MEMORY {:.1}", gb(private), gb(working)),
-        format!("VRAM {:.1}/{:.1} GB  SHARED {:.1}", gb(used), gb(budget), gb(shared)),
-        format!("THIS PANEL {:.0} US A FRAME", cost),
-    ]
+    let (submit, gpu, waits) = (c[0] / 1e3, ms - idle, c[3] / 1e3);
+    // What the frame waits on: the card (busy nearly all of it, or the
+    // submitting thread waits for it), our submitting thread, or else the
+    // game's own threads.
+    let limit = if gpu >= 0.9 * ms || waits >= 0.1 * ms {
+        "GPU"
+    } else if submit >= 0.85 * ms {
+        "CPU (SUBMIT)"
+    } else {
+        "CPU (GAME)"
+    };
+    let low = if low > 0.0 { format!("{:.0}", 1e3 / low) } else { "-".to_owned() };
+    let making = crate::pipeline::making();
+    let shaders = if making > 0 { format!("  SHADERS LEFT {making}") } else { String::new() };
+    let mut lines = vec![
+        format!("{} {}  {}", crate::PRODUCT, crate::VERSION, cpu_name()),
+        format!("{}  {}", card_line(host), mode_words()),
+        picture_line(output),
+        format!("FPS {:.1}  1% LOW {low}  FRAME {ms:.1} MS  LONGEST {worst:.0}", 1e3 / ms.max(0.001)),
+        format!("SUBMIT {submit:.1} MS  GPU {gpu:.1} MS  LIMIT {limit}"),
+        format!("DRAWS {:.0}  DROPPED {:.0}{shaders}", c[10], c[8]),
+        format!("UP {:.0} MB  TEXTURES {:.0} MB  COPY BACK {:.1} MS", c[7] / 1e6, c[4] / 1e6, c[5] / 1e3),
+        format!("RAM {:.1} GB  VRAM {:.1}/{:.1} GB  SHARED {:.1}", gb(private), gb(used), gb(budget), gb(shared)),
+    ];
+    for line in &mut lines {
+        line.truncate(COLUMNS as usize);
+    }
+    lines
+}
+
+/// Frame times kept for the 1% low: about ten seconds at 60 frames a second.
+const HISTORY: usize = 600;
+
+/// The frame time of the 1% low of `times`: the slowest hundredth's best,
+/// once there are enough of them (0 before).
+fn one_percent_low(times: &std::collections::VecDeque<f32>) -> f64 {
+    if times.len() < 100 {
+        return 0.0;
+    }
+    let mut sorted: Vec<f32> = times.iter().copied().collect();
+    sorted.sort_by(f32::total_cmp);
+    f64::from(sorted[sorted.len() - sorted.len() / 100])
 }
 
 /// The buffers of a box that size and format.
@@ -290,8 +427,10 @@ pub(super) struct Panel {
     frames: u32,
     last: Instant,
     worst: f64,
-    /// What this took since the last text.
-    cost: Duration,
+    /// Frame times in milliseconds, the newest last ([`HISTORY`]).
+    times: std::collections::VecDeque<f32>,
+    /// The picture's size at the last draw.
+    output: (u32, u32),
     before: Counters,
     lines: Vec<String>,
     changed: bool,
@@ -307,7 +446,8 @@ impl Panel {
             frames: 0,
             last: now,
             worst: 0.0,
-            cost: Duration::ZERO,
+            times: std::collections::VecDeque::with_capacity(HISTORY),
+            output: (0, 0),
             before: Counters::default(),
             lines: Vec::new(),
             changed: false,
@@ -331,9 +471,17 @@ impl Panel {
             // (Shown from here on.)
             (self.since, self.last, self.worst, self.before) = (now, now, 0.0, Counters::now());
             self.frames = 0;
+            self.times.clear();
         }
         self.frames += 1;
-        self.worst = self.worst.max((now - self.last).as_secs_f64() * 1e3);
+        let took = (now - self.last).as_secs_f64() * 1e3;
+        self.worst = self.worst.max(took);
+        if self.frames > 1 || !self.times.is_empty() {
+            if self.times.len() == HISTORY {
+                self.times.pop_front();
+            }
+            self.times.push_back(took as f32);
+        }
         self.last = now;
         let elapsed = now - self.since;
         if elapsed < EVERY && !(line && elapsed * 2 >= EVERY) {
@@ -344,15 +492,15 @@ impl Panel {
         let counters = Counters::now();
         let c = counters.since(self.before, frames);
         self.before = counters;
-        let cost = self.cost.as_secs_f64() * 1e6 / frames;
-        self.lines = text(&c, elapsed.as_secs_f64() * 1e3 / frames, self.worst, cost, host);
+        let low = one_percent_low(&self.times);
+        self.lines = text(&c, elapsed.as_secs_f64() * 1e3 / frames, self.worst, low, self.output, host);
         self.changed = true;
         (self.since, self.frames, self.worst) = (now, 0, 0.0);
-        self.cost = now.elapsed();
     }
 
     /// Records the copy of the box onto `back`, a buffer of the swap chain of
-    /// that size and format in the state to be copied into.
+    /// that size and format in the state to be copied into, shown in a window
+    /// `window` high (0: not known).
     pub(super) fn draw(
         &mut self,
         host: &Host,
@@ -360,14 +508,15 @@ impl Panel {
         back: &ID3D12Resource,
         (width, height): (u32, u32),
         format: DXGI_FORMAT,
+        window: u32,
     ) {
+        self.output = (width, height);
         if !shown().load(Ordering::Relaxed) || self.lines.is_empty() || self.failed {
             return;
         }
-        let began = Instant::now();
         // Not the title's: the frame recorder leaves it out.
         let _ours = crate::replay::record::unrecorded();
-        let scale = scale(height);
+        let scale = scale(height, window);
         if self.buffers.as_ref().is_none_or(|b| (b.format, b.scale) != (format, scale)) {
             // (What the card may still read stays: a picture's size changes once or twice in a run.)
             std::mem::forget(self.buffers.take());
@@ -422,7 +571,6 @@ impl Panel {
             };
             list.CopyTextureRegion(&to, 0, 0, 0, &from, Some(&part));
         }
-        self.cost += began.elapsed();
     }
 }
 
@@ -434,7 +582,7 @@ mod tests {
     /// alike.
     #[test]
     fn characters_differ() {
-        let used: Vec<u8> = (b'0'..=b'9').chain(b'A'..=b'Z').chain(*b"./- ").collect();
+        let used: Vec<u8> = (b'0'..=b'9').chain(b'A'..=b'Z').chain(*b"./- ()%<").collect();
         for (i, a) in used.iter().enumerate() {
             assert_ne!(glyph(*a), glyph(b'#'), "{} has a picture", *a as char);
             assert!(glyph(*a).iter().all(|row| row >> GLYPH.0 == 0));
@@ -464,6 +612,32 @@ mod tests {
             // Nothing past a line's end.
             assert_eq!(at((RIM + CELL.0 * 2 + 2) * scale, (RIM + CELL.1) * scale), colours[0]);
         }
+    }
+
+    #[test]
+    fn names_are_plain() {
+        assert_eq!(plain("AMD Ryzen 7 9800X3D 8-Core Processor           "), "AMD RYZEN 7 9800X3D");
+        assert_eq!(plain("NVIDIA GeForce RTX 5070 Ti"), "RTX 5070 TI");
+        assert_eq!(plain("Intel(R) Core(TM) i7-13620H CPU @ 2.40GHz"), "INTEL CORE I7-13620H");
+    }
+
+    #[test]
+    fn the_window_sets_the_dots() {
+        assert_eq!(scale(2160, 0), 4);
+        assert_eq!(scale(2160, 1080), 4);
+        assert_eq!(scale(1440, 1080), 3);
+        assert_eq!(scale(1080, 1080), 2);
+        assert_eq!(scale(2160, 2160), 2);
+    }
+
+    #[test]
+    fn the_one_percent_low_is_the_slowest_hundredth() {
+        let mut times: std::collections::VecDeque<f32> = (0..200).map(|_| 16.0).collect();
+        assert_eq!(one_percent_low(&times), 16.0);
+        times[7] = 50.0;
+        times[9] = 40.0;
+        assert_eq!(one_percent_low(&times), 40.0);
+        assert_eq!(one_percent_low(&times.iter().take(50).copied().collect()), 0.0);
     }
 
     #[test]

@@ -140,7 +140,7 @@ pub fn caption(name: &str, fps: f64, draws: f64, making: u64) -> String {
         format!(" | {name}")
     };
     let state = if making > 0 { format!("COMPILING SHADERS ({making} left)") } else { "WARMED UP".to_owned() };
-    format!("Op-lite{game} | {fps:.1} FPS | {ms} ms | {draws:.0} draws | {state}")
+    format!("{}{game} | {fps:.1} FPS | {ms} ms | {draws:.0} draws | {state}", crate::PRODUCT)
 }
 
 /// The game's name in a window's text: the text itself, but for a
@@ -148,7 +148,7 @@ pub fn caption(name: &str, fps: f64, draws: f64, making: u64) -> String {
 /// presenter made before, read again by a new one), whose game field it
 /// is (none: empty).
 pub fn game_in_caption(text: &str) -> &str {
-    let Some(rest) = text.strip_prefix("Op-lite") else {
+    let Some(rest) = text.strip_prefix(crate::PRODUCT) else {
         return text;
     };
     rest.strip_prefix(" | ")
@@ -192,7 +192,7 @@ pub fn present_maybe<R>(do_not_wait: u32, present: impl FnOnce(u32) -> R) -> Opt
 }
 
 /// The caption text for the window, from what the window said when first
-/// read (`first`, the title's caption): `Op-lite | <game> | F FPS | M ms |
+/// read (`first`, the title's caption): `HotScarlett | <game> | F FPS | M ms |
 /// D draws | COMPILING SHADERS (n left)` or `| WARMED UP`, the game's name
 /// from the manifest, else from `first`. The form our scripts parse
 /// (fields split at `|`).
@@ -450,21 +450,21 @@ mod tests {
     fn the_caption_says_frame_rate_and_time_per_frame() {
         assert_eq!(
             caption("Grand Theft Auto VI", 8.9, 4225.4, 0),
-            "Op-lite | Grand Theft Auto VI | 8.9 FPS | 112.4 ms | 4225 draws | WARMED UP"
+            "HotScarlett | Grand Theft Auto VI | 8.9 FPS | 112.4 ms | 4225 draws | WARMED UP"
         );
         assert_eq!(
             caption("Americas", 25.0, 10.0, 37),
-            "Op-lite | Americas | 25.0 FPS | 40.0 ms | 10 draws | COMPILING SHADERS (37 left)"
+            "HotScarlett | Americas | 25.0 FPS | 40.0 ms | 10 draws | COMPILING SHADERS (37 left)"
         );
         // No frame presented in the interval.
         assert_eq!(
             caption("Americas", 0.0, 0.0, 0),
-            "Op-lite | Americas | 0.0 FPS | – ms | 0 draws | WARMED UP"
+            "HotScarlett | Americas | 0.0 FPS | – ms | 0 draws | WARMED UP"
         );
         // No name: the field is left out.
         assert_eq!(
             caption("", 30.0, 1.0, 2),
-            "Op-lite | 30.0 FPS | 33.3 ms | 1 draws | COMPILING SHADERS (2 left)"
+            "HotScarlett | 30.0 FPS | 33.3 ms | 1 draws | COMPILING SHADERS (2 left)"
         );
         // The scripts' fields: exactly one with " ms", one with "draws".
         for text in [caption("Americas", 25.0, 10.0, 37), caption("Americas", 25.0, 10.0, 0)] {
@@ -474,7 +474,7 @@ mod tests {
         }
         // The name in a window's text, also in a caption of ours.
         assert_eq!(game_in_caption("Americas"), "Americas");
-        assert_eq!(game_in_caption("Op-lite"), "");
+        assert_eq!(game_in_caption("HotScarlett"), "");
         assert_eq!(game_in_caption(&caption("Americas", 9.0, 1.0, 3)), "Americas");
         assert_eq!(game_in_caption(&caption("", 9.0, 1.0, 0)), "");
     }

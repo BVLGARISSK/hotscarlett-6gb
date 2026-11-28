@@ -11863,7 +11863,7 @@ impl Meter {
             self.caption = Some(buffer);
         }
         let Some(caption) = &self.caption else { return };
-        // (Fox port A) Our scripts' caption: "Op-lite | <game> | F FPS | M ms
+        // (Fox port A) Our scripts' caption: "HotScarlett | <game> | F FPS | M ms
         // | D draws" (fields split at '|'; run-auto/input-check/run-compare).
         let _ = ms;
         // (One relaxed load: pipelines queued or being made.)
@@ -12133,7 +12133,14 @@ impl Host {
                 crate::popwatch::take(&self.device, list, texture)
             };
             #[cfg(feature = "diagnostics")]
-            p.panel.draw(self, copy, &back, (width, height), format);
+            p.panel.draw(self, copy, &back, (width, height), format, {
+                let mut rect = RECT::default();
+                // A plain query of our window; 0 when it fails.
+                match windows::Win32::UI::WindowsAndMessaging::GetClientRect(p.hwnd, &mut rect) {
+                    Ok(()) => (rect.bottom - rect.top).max(0) as u32,
+                    Err(_) => 0,
+                }
+            });
             #[cfg(not(feature = "diagnostics"))]
             let _ = frame;
             if composed {

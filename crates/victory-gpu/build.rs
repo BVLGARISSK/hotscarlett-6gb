@@ -15,10 +15,46 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The commit the tree is at, short (`dev` outside a git checkout), read from
+/// `.git` without running git; shown on the panel so that reports name it.
+fn commit(root: &Path) -> String {
+    let mut git = root.join(".git");
+    if let Ok(text) = std::fs::read_to_string(&git)
+        && let Some(dir) = text.trim().strip_prefix("gitdir:")
+    {
+        git = root.join(dir.trim());
+    }
+    let head = git.join("HEAD");
+    println!("cargo:rerun-if-changed={}", head.display());
+    let Ok(text) = std::fs::read_to_string(&head) else { return "dev".into() };
+    let text = text.trim();
+    let id = match text.strip_prefix("ref:") {
+        None => text.to_owned(),
+        Some(name) => {
+            let name = name.trim();
+            let file = git.join(name);
+            println!("cargo:rerun-if-changed={}", file.display());
+            println!("cargo:rerun-if-changed={}", git.join("packed-refs").display());
+            std::fs::read_to_string(&file).ok().or_else(|| {
+                std::fs::read_to_string(git.join("packed-refs"))
+                    .ok()?
+                    .lines()
+                    .find(|l| l.ends_with(name))
+                    .and_then(|l| l.split_whitespace().next())
+                    .map(str::to_owned)
+            })
+            .unwrap_or_default()
+        }
+    };
+    let id = id.trim();
+    if id.len() >= 7 && id.bytes().all(|b| b.is_ascii_hexdigit()) { id[..7].to_owned() } else { "dev".into() }
+}
+
 fn main() {
     let here = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_default());
     let crates = here.join("..");
     let root = crates.join("..");
+    println!("cargo:rustc-env=HOTSCARLETT_COMMIT={}", commit(&root));
     // The translator, what it is built from, and the form entries are kept in.
     let mut all = vec![
         crates.join("victory-shader/Cargo.toml"),

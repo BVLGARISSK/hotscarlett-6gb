@@ -7,6 +7,12 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+# The program is HotScarlett (target\<profile>\hotscarlett.exe); the package
+# keeps the VIctory name of the crates it is built from.
+[[bin]]
+name = "hotscarlett"
+path = "src/main.rs"
+
 [dependencies]
 victory-core.workspace = true
 victory-pe.workspace = true

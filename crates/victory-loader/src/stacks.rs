@@ -140,7 +140,7 @@ pub fn dump_stacks() {
             // Return addresses: the call is the byte before.
             let name = symbols.and_then(|s| s(if i == 0 { pc as usize } else { (pc as usize).saturating_sub(1) }));
             if let Some(n) = &name
-                && at.starts_with("victory.exe+")
+                && (at.starts_with("hotscarlett.exe+") || at.starts_with("victory.exe+"))
             {
                 // The frame's functions, outermost first (inlined calls).
                 let chain: Vec<&str> = n.split(" (").next().unwrap_or(n).split(" > ").collect();
