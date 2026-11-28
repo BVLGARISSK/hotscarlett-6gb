@@ -26,6 +26,8 @@ pub mod callhook;
 #[cfg(windows)]
 mod console_insn;
 mod crash;
+#[cfg(windows)]
+pub mod keyboard_events;
 pub mod prepare;
 pub(crate) mod publish;
 pub mod resolve;

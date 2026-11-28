@@ -24,6 +24,15 @@ mod compose;
 pub mod console;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod copystat;
+/// mimalloc as the global allocator (`mimalloc` feature) where the counting allocator in
+/// `copystat` (which forwards to it) is not built.
+#[cfg(all(feature = "mimalloc", not(all(windows, feature = "diagnostics"))))]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+#[cfg(all(windows, feature = "diagnostics"))]
+mod cover; // (fox draw-cost) work that covers less than its target (VICTORY_LIST_CALLS)
+#[cfg(windows)]
+mod drawmeter; // (fox draw-cost) per-draw meters (VICTORY_LIST_CALLS), barrier counts
 mod copystep; // (coder W) VICTORY_REFRESH_ACCOUNT=1 (per-copy refresh account)
 #[cfg(all(windows, feature = "diagnostics"))]
 mod faultbook;
@@ -52,12 +61,15 @@ mod host;
 #[cfg(windows)]
 mod indirect;
 #[cfg(windows)]
+mod external; // (fox DLSS) host work in a title list (DLSS in place of FidelityFX)
+#[cfg(windows)]
 mod inplace;
 #[cfg(windows)]
 mod land;
 pub mod list;
 pub mod object;
 pub mod pipeline;
+pub mod precompiled; // (CGBJ main) device method 0x218 from the title's containers (VICTORY_PRECOMPILED)
 #[cfg(windows)]
 mod picked;
 #[cfg(windows)]
@@ -92,11 +104,15 @@ mod nanmeter;
 #[cfg(windows)]
 mod tiles;
 pub mod signature;
+#[cfg(windows)]
+pub mod streamline; // (fox DLSS) VICTORY_DLSS=dlaa through NVIDIA Streamline (VICTORY_STREAMLINE_DIR)
 mod switch;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod ab;
 #[cfg(windows)]
 mod tdr;
+#[cfg(windows)]
+mod texrecheck;
 #[cfg(windows)]
 mod texture;
 pub mod timeline;

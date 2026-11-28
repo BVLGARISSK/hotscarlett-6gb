@@ -21,6 +21,23 @@ use super::xasync::{E_INVALIDARG, E_NOTIMPL};
 use super::xgameruntime::{HRESULT, S_OK};
 use crate::{HleExport, HleModule};
 
+/// (kmfix) Native keyboard & mouse, all behind `VICTORY_NATIVE_INPUT=1`.
+pub(crate) mod mouse;
+use mouse::{MenuStepper, Mouse, WheelStick};
+
+/// (kmfix) `VICTORY_NATIVE_INPUT=1`: keys and mouse buttons are the title's own
+/// keyboard input (the loader's `keyboard_events` sends them as the game's
+/// actions, native-keys.txt); the stand-in pad keeps only the mouse's motion
+/// (right stick) and the auto inputs. Off: everything as before, no mouse.
+fn native_input() -> bool {
+    static NATIVE: LazyLock<bool> =
+        LazyLock::new(|| std::env::var_os("VICTORY_NATIVE_INPUT").is_some_and(|v| v == "1"));
+    *NATIVE
+}
+
+/// Tab (the mouse's Right Alt+Tab check).
+const TAB: u8 = 0x09;
+
 /// The documented errors.
 pub const DEVICE_DISCONNECTED: HRESULT = 0x838A_0001_u32 as i32;
 pub const DEVICE_NOT_FOUND: HRESULT = 0x838A_0002_u32 as i32;
@@ -111,8 +128,156 @@ trait Source: Send {
     fn pad(&mut self, slot: usize) -> Option<PadState>;
     /// Keys held down; none while the title's window lacks focus.
     fn keys(&mut self) -> Vec<KeyState>;
+    /// (kmfix) The mouse, native mode only (`wanted`: no pad is connected).
+    fn mouse(&mut self, _now: u64, _wanted: bool) -> Mouse {
+        Mouse::default()
+    }
     /// Motor speeds: low frequency (left), high frequency (right).
     fn rumble(&mut self, slot: usize, low: u16, high: u16);
+}
+
+/// (kmfix) How many current readings the title has taken: what a [`Latch`]
+/// counts its looks by.
+static LOOKS: AtomicU64 = AtomicU64::new(0);
+
+/// (kmfix) A press is reported until the title has taken this many current
+/// readings since it began, or for [`LATCH_MAX`].
+const LATCH_LOOKS: u64 = 2;
+const LATCH_MAX: Duration = Duration::from_secs(2);
+
+/// (kmfix) Presses kept until the title has looked (mouse wheel notches).
+#[derive(Default)]
+struct Latch {
+    /// (key or button, looks when the press began, when it began)
+    held: Vec<(u32, u64, Instant)>,
+}
+
+impl Latch {
+    /// What to report as down: `down` now, plus presses the title has not
+    /// seen yet. `looks` is [`LOOKS`] now.
+    fn report(&mut self, down: &[u32], looks: u64, now: Instant) -> Vec<u32> {
+        self.held.retain(|&(id, at, since)| {
+            down.contains(&id) || (looks < at + LATCH_LOOKS && now.duration_since(since) < LATCH_MAX)
+        });
+        for &id in down {
+            if !self.held.iter().any(|h| h.0 == id) {
+                self.held.push((id, looks, now));
+            }
+        }
+        self.held.iter().map(|h| h.0).collect()
+    }
+}
+
+/// (kmfix) Native mode's context routing state (mouse in menus, map, wheels).
+#[derive(Default)]
+struct Native {
+    /// Mouse motion -> D-pad steps in pause/settings menus.
+    menu_stepper: MenuStepper,
+    /// Mouse motion -> held radial stick on Weapon / Radio Wheel.
+    wheel_stick: WheelStick,
+    /// Latched mouse wheel notches (0x81 WheelUp, 0x82 WheelDown).
+    wheel_latch: Latch,
+    /// Latched map zoom pulses from the wheel (1 = zoom in RT, 2 = zoom out LT).
+    map_zoom_latch: Latch,
+}
+
+/// (kmfix) The title's context, as the loader reads it from the game's own actions.
+#[cfg(windows)]
+fn native_context() -> (bool, bool, bool) {
+    use victory_loader::keyboard_events::{IN_MAP, IN_MENU, IN_WHEEL};
+    (
+        IN_MENU.load(Ordering::Relaxed),
+        IN_MAP.load(Ordering::Relaxed),
+        IN_WHEEL.load(Ordering::Relaxed),
+    )
+}
+#[cfg(not(windows))]
+fn native_context() -> (bool, bool, bool) {
+    (false, false, false)
+}
+
+impl Native {
+    /// The stand-in pad and the keys for the keyboard device in native mode:
+    /// the keyboard's keys go to the keyboard device only (the title's own
+    /// keyboard, which `keyboard_events` turns into its actions), plus the
+    /// mouse buttons as F13-F17 and the wheel as 0x81/0x82; the pad gets the
+    /// mouse's motion as the right stick, routed by context, and the auto inputs.
+    fn route(
+        &mut self,
+        now: u64,
+        keys: Vec<KeyState>,
+        mouse: &Mouse,
+        (in_menu, in_map, in_wheel): (bool, bool, bool),
+    ) -> (PadState, Vec<KeyState>) {
+        let looks = LOOKS.load(Ordering::Relaxed);
+        let instant_now = Instant::now();
+        let mut extra: Vec<KeyState> = mouse
+            .buttons
+            .iter()
+            .filter_map(|&b| match b {
+                0x01 => Some((0x7c, 0x64)),
+                0x02 => Some((0x7d, 0x65)),
+                0x04 => Some((0x7e, 0x66)),
+                0x05 => Some((0x7f, 0x67)),
+                0x06 => Some((0x80, 0x68)),
+                _ => None,
+            })
+            .map(|(vk, scan)| KeyState { scan_code: scan, virtual_key: vk, ..Default::default() })
+            .collect();
+        let notch = |yes: bool, up: u32, down: u32| -> Vec<u32> {
+            match mouse.wheel.cmp(&0) {
+                std::cmp::Ordering::Greater if yes => vec![up],
+                std::cmp::Ordering::Less if yes => vec![down],
+                _ => Vec::new(),
+            }
+        };
+        for vk in self.wheel_latch.report(&notch(!in_map, 0x81, 0x82), looks, instant_now) {
+            let scan = if vk == 0x81 { 0x69 } else { 0x6a };
+            extra.push(KeyState { scan_code: scan, virtual_key: vk as u8, ..Default::default() });
+        }
+        let mut zoom = (0.0f32, 0.0f32);
+        for z in self.map_zoom_latch.report(&notch(in_menu && in_map, 1, 2), looks, instant_now) {
+            if z == 1 {
+                zoom.1 = 1.0; // RT = zoom in
+            } else {
+                zoom.0 = 1.0; // LT = zoom out
+            }
+        }
+        let menu_dpad = if in_menu && !in_map {
+            self.menu_stepper.step(now, mouse.raw)
+        } else {
+            self.menu_stepper.clear();
+            0
+        };
+        let wheel_pos = if !in_menu && in_wheel {
+            self.wheel_stick.step(mouse.raw, mouse::mouse_options().sensitivity)
+        } else {
+            self.wheel_stick.clear();
+            (0.0, 0.0)
+        };
+        let mut pad = PadState {
+            buttons: auto_buttons(),
+            right_x: mouse.stick.0.clamp(-1.0, 1.0),
+            right_y: mouse.stick.1.clamp(-1.0, 1.0),
+            ..Default::default()
+        };
+        if in_menu {
+            if in_map {
+                (pad.left_x, pad.left_y) = (pad.right_x, pad.right_y);
+                pad.left_trigger = pad.left_trigger.max(zoom.0);
+                pad.right_trigger = pad.right_trigger.max(zoom.1);
+            } else {
+                pad.buttons |= menu_dpad;
+            }
+            (pad.right_x, pad.right_y) = (0.0, 0.0);
+        } else if in_wheel {
+            (pad.right_x, pad.right_y) = wheel_pos;
+        }
+        let mut all = keys;
+        extra.retain(|n| !all.iter().any(|k| k.virtual_key == n.virtual_key));
+        all.extend(extra);
+        (pad, all)
+    }
 }
 
 fn fallback(keys: &[KeyState]) -> PadState {
@@ -351,6 +516,8 @@ struct State {
     pending: Vec<Event>,
     /// Device callbacks running now: token and thread.
     running: Vec<(u64, ThreadId)>,
+    /// (kmfix) Native mode's routing (unused without `VICTORY_NATIVE_INPUT=1`).
+    native: Native,
 }
 
 pub struct Hub {
@@ -728,6 +895,171 @@ impl Script {
     }
 }
 
+/// How long `VICTORY_KEYS_FROM` must hold before the keys' clock starts.
+const KEYS_FROM_HOLD_MS: u64 = 500;
+
+/// When a `VICTORY_KEYS` entry holds its key: from..to in ms of the keys'
+/// clock, or from..to in frames begun since the clock started.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum KeyTime {
+    Ms(u64, u64),
+    Frames(u64, u64),
+}
+
+/// The virtual key of a `VICTORY_KEYS` key name: a letter, a digit, or
+/// `Enter`, `Esc`, `Tab`, `Back`, `Up`, `Down`, `Left`, `Right`.
+fn key_code(name: &str) -> Option<u8> {
+    Some(match name.trim() {
+        "Enter" => 0x0D,
+        "Esc" => 0x1B,
+        "Tab" => 0x09,
+        "Back" => 0x08,
+        "Up" => 0x26,
+        "Down" => 0x28,
+        "Left" => 0x25,
+        "Right" => 0x27,
+        k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() => k.as_bytes()[0].to_ascii_uppercase(),
+        _ => return None,
+    })
+}
+
+/// `VICTORY_KEYS` entries: `<s>:<key>` (0.2 s), `<from>-<to>:<key>` (seconds),
+/// `f<from>-<to>:<key>` (frames). Entries that do not parse are returned apart.
+fn parse_keys(list: &str) -> (Vec<(KeyTime, u8)>, Vec<String>) {
+    let (mut keys, mut bad) = (Vec::new(), Vec::new());
+    for entry in list.split(',').map(str::trim).filter(|e| !e.is_empty()) {
+        let parsed = (|| {
+            let (at, key) = entry.split_once(':')?;
+            let vk = key_code(key)?;
+            let at = at.trim();
+            if let Some(frames) = at.strip_prefix(['f', 'F']) {
+                let (from, to) = frames.split_once('-')?;
+                let (from, to): (u64, u64) = (from.trim().parse().ok()?, to.trim().parse().ok()?);
+                return (from < to).then_some((KeyTime::Frames(from, to), vk));
+            }
+            let ms = |t: &str| {
+                let s: f64 = t.trim().parse().ok()?;
+                (s.is_finite() && s >= 0.0).then(|| (s * 1000.0).round() as u64)
+            };
+            let (from, to) = match at.split_once('-') {
+                Some((from, to)) => (ms(from)?, ms(to)?),
+                None => (ms(at)?, ms(at)? + 200),
+            };
+            Some((KeyTime::Ms(from, to), vk))
+        })();
+        match parsed {
+            Some(k) => keys.push(k),
+            None => bad.push(entry.to_owned()),
+        }
+    }
+    (keys, bad)
+}
+
+/// `VICTORY_KEYS` run against a clock that starts at input start, or, with
+/// `VICTORY_KEYS_FROM=d>=N`, once the presented frame's draw count has met the
+/// condition for [`KEYS_FROM_HOLD_MS`] (the save has loaded): the same keys
+/// then fall at the same place of the scene whatever the load took.
+struct KeyScript {
+    keys: Vec<(KeyTime, u8)>,
+    from: Option<Cond>,
+    /// Since when (ms) the condition has held.
+    since: Option<u64>,
+    /// The clock's start: ms and frame.
+    started: Option<(u64, u64)>,
+    /// The keys held at the last poll.
+    was: Vec<u8>,
+    /// Lines to log.
+    said: Vec<String>,
+}
+
+impl KeyScript {
+    fn new(keys: Vec<(KeyTime, u8)>, from: Option<Cond>) -> KeyScript {
+        KeyScript { keys, from, since: None, started: None, was: Vec::new(), said: Vec::new() }
+    }
+
+    /// The keys held at `now` ms, with `draws` on the screen and `frame` frames begun.
+    fn held(&mut self, now: u64, draws: u32, frame: u64) -> Vec<u8> {
+        if self.started.is_none() {
+            match &self.from {
+                // As before: from the first poll (input start).
+                None => self.started = Some((now, frame)),
+                Some(cond) => {
+                    self.since = if cond.holds(draws) { Some(self.since.unwrap_or(now)) } else { None };
+                    if self.since.is_some_and(|since| now - since >= KEYS_FROM_HOLD_MS) {
+                        self.started = Some((now, frame));
+                        self.said.push(format!(
+                            "keys' clock starts at {:.2} s, frame {frame} ({} held {} ms, {draws} draws)",
+                            now as f64 / 1000.0,
+                            cond.text,
+                            KEYS_FROM_HOLD_MS
+                        ));
+                    }
+                }
+            }
+        }
+        let Some((ms0, frame0)) = self.started else {
+            return Vec::new();
+        };
+        let (t, f) = (now.saturating_sub(ms0), frame.saturating_sub(frame0));
+        let mut down: Vec<u8> = Vec::new();
+        for &(when, vk) in &self.keys {
+            let on = match when {
+                KeyTime::Ms(from, to) => (from..to).contains(&t),
+                KeyTime::Frames(from, to) => (from..to).contains(&f),
+            };
+            if on && !down.contains(&vk) {
+                down.push(vk);
+            }
+        }
+        for &vk in down.iter().filter(|vk| !self.was.contains(vk)) {
+            self.said.push(format!("key {vk:#04x} down at {:.3} s, frame {f} of the keys' clock", t as f64 / 1000.0));
+        }
+        for &vk in self.was.iter().filter(|vk| !down.contains(vk)) {
+            self.said.push(format!("key {vk:#04x} up at {:.3} s, frame {f} of the keys' clock", t as f64 / 1000.0));
+        }
+        self.was.clone_from(&down);
+        down
+    }
+}
+
+/// `VICTORY_KEYS` and `VICTORY_KEYS_FROM`, parsed once; the clock is
+/// [`START`]'s.
+#[cfg_attr(not(windows), allow(dead_code))]
+static KEYS: LazyLock<Mutex<KeyScript>> = LazyLock::new(|| {
+    let (keys, bad) = parse_keys(&std::env::var("VICTORY_KEYS").unwrap_or_default());
+    for entry in bad {
+        tracing::warn!("scripted keys: ignoring entry {entry:?}");
+    }
+    let from = std::env::var("VICTORY_KEYS_FROM").ok().and_then(|text| {
+        let cond = Cond::parse(text.trim());
+        if cond.is_none() {
+            tracing::warn!("scripted keys: VICTORY_KEYS_FROM={text:?} is not d>=N / d>N / d<=N / d<N; the clock starts with input");
+        }
+        cond
+    });
+    if !keys.is_empty() {
+        tracing::info!("scripted keys: {} entries, clock from {}", keys.len(), from.as_ref().map_or("input start", |c| c.text.as_str()));
+    }
+    LazyLock::force(&START);
+    Mutex::new(KeyScript::new(keys, from))
+});
+
+/// The scripted keys (`VICTORY_KEYS`) held now; key edges and the clock's
+/// start are logged.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn scripted_keys() -> Vec<u8> {
+    let mut script = lock(&KEYS);
+    if script.keys.is_empty() {
+        return Vec::new();
+    }
+    let draws = victory_gpu::frame::PRESENTED_DRAWS.load(Ordering::Relaxed);
+    let held = script.held(START.elapsed().as_millis() as u64, draws, victory_gpu::frame::current());
+    for line in std::mem::take(&mut script.said) {
+        tracing::info!("scripted keys: {line}");
+    }
+    held
+}
+
 /// `VICTORY_AUTO_INPUT`, `VICTORY_AUTO_INPUT_START_S` (default 0),
 /// `VICTORY_AUTO_INPUT_GAP_MS` (default 400), parsed once.
 static AUTO_INPUT: LazyLock<Option<Mutex<Script>>> = LazyLock::new(|| {
@@ -800,6 +1132,7 @@ impl Hub {
                 callbacks: Vec::new(),
                 pending: Vec::new(),
                 running: Vec::new(),
+                native: Native::default(),
             }),
             returned: Condvar::new(),
         }));
@@ -832,12 +1165,20 @@ impl Hub {
 
     /// Reads the host once; device callbacks run on the calling thread.
     fn poll(&self) {
-        let (pads, keys) = {
+        let (pads, keys, mouse) = {
             let mut source = lock(&self.source);
             let pads: [_; PADS] = std::array::from_fn(|slot| source.pad(slot));
-            (pads, source.keys())
+            // (kmfix) The mouse is asked for in native mode only.
+            let mouse = native_input().then(|| {
+                let wanted = pads.iter().all(Option::is_none);
+                source.mouse(now(), wanted)
+            });
+            (pads, source.keys(), mouse)
         };
-        let events = self.state().poll(&self.devices, self.one_pad, pads, keys);
+        let events = match mouse {
+            Some(mouse) => self.state().poll_native(&self.devices, self.one_pad, pads, keys, &mouse, native_context()),
+            None => self.state().poll(&self.devices, self.one_pad, pads, keys),
+        };
         self.deliver(events);
     }
 
@@ -897,6 +1238,37 @@ impl State {
             self.update(devices, slot, pad.map(Value::Pad), now, &mut events);
         }
         let fallback = (!any_pad).then(|| Value::Pad(fallback(&keys)));
+        self.update(devices, FALLBACK, fallback, now, &mut events);
+        self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
+        events
+    }
+
+    /// (kmfix) [`State::poll`] in native mode (`VICTORY_NATIVE_INPUT=1`): the
+    /// keyboard's keys reach the keyboard device only; the stand-in pad is the
+    /// mouse's motion ([`Native::route`]) and the auto inputs.
+    fn poll_native(
+        &mut self,
+        devices: &[Device; DEVICES],
+        one_pad: bool,
+        pads: [Option<PadState>; PADS],
+        keys: Vec<KeyState>,
+        mouse: &Mouse,
+        context: (bool, bool, bool),
+    ) -> Vec<Event> {
+        let now = now();
+        let (stand_in, keys) = self.native.route(now, keys, mouse, context);
+        let mut events = std::mem::take(&mut self.pending);
+        if one_pad {
+            let pad = pads.into_iter().flatten().fold(stand_in, merged);
+            self.update(devices, FALLBACK, Some(Value::Pad(pad)), now, &mut events);
+            self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
+            return events;
+        }
+        let any_pad = pads.iter().any(Option::is_some);
+        for (slot, pad) in pads.into_iter().enumerate() {
+            self.update(devices, slot, pad.map(Value::Pad), now, &mut events);
+        }
+        let fallback = (!any_pad).then_some(Value::Pad(stand_in));
         self.update(devices, FALLBACK, fallback, now, &mut events);
         self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
         events
@@ -1030,6 +1402,7 @@ extern "system" fn current_reading(
     device: *const Device,
     out: Out,
 ) -> HRESULT {
+    LOOKS.fetch_add(1, Ordering::Relaxed);
     let hub = hub(this);
     let state = hub.state();
     let newest = |i: usize| {
@@ -1056,7 +1429,13 @@ extern "system" fn current_reading(
         sequence = found.map(|r| r.sequence),
         "current reading"
     );
-    hand(out, found)
+    // (kmfix) The mouse's look is locked to the title's pad frames (native only).
+    let stand_in = found.is_some_and(|r| std::ptr::eq(r.device, &hub.devices[FALLBACK]));
+    let hr = hand(out, found);
+    if native_input() && stand_in && hr == S_OK {
+        mouse::note_pad_frame(now());
+    }
+    hr
 }
 
 /// The reading after (`forward`) or before `reference` on its device.
@@ -1579,6 +1958,8 @@ mod host {
     #[derive(Default)]
     pub(super) struct Host {
         empty_until: [Option<Instant>; PADS],
+        /// (kmfix) The raw mouse, made at the first native-mode poll.
+        mouse: Option<super::mouse::Host>,
     }
 
     impl Source for Host {
@@ -1638,14 +2019,19 @@ mod host {
             }
             down.into_iter()
                 .map(|vk| KeyState {
-                    // SAFETY: plain query.
-                    scan_code: unsafe { MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_VSC_EX) },
+                    scan_code: vk_scan_code(vk),
                     virtual_key: vk,
                     // shortcut: no characters (code point 0);
                     // the title reads scan codes and virtual keys only.
                     ..Default::default()
                 })
                 .collect()
+        }
+
+        fn mouse(&mut self, now: u64, wanted: bool) -> super::Mouse {
+            self.mouse
+                .get_or_insert_with(super::mouse::Host::default)
+                .poll(now, wanted, Duration::ZERO)
         }
 
         fn rumble(&mut self, slot: usize, low: u16, high: u16) {
@@ -1658,45 +2044,27 @@ mod host {
         }
     }
 
+    /// A virtual key's scan code. (kmfix) In native mode the extended navigation
+    /// keys (arrows, Home/End, PgUp/PgDn, Ins/Del) carry the `0xE000` prefix the
+    /// title's keyboard mapper needs to tell them from the Numpad keys.
+    fn vk_scan_code(vk: u8) -> u32 {
+        // SAFETY: plain query.
+        let sc = unsafe { MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_VSC_EX) };
+        match vk {
+            0x21..=0x28 | 0x2D | 0x2E if super::native_input() => sc | 0xE000,
+            _ => sc,
+        }
+    }
+
     /// Debugging aid: `VICTORY_KEYS=<seconds>:<key>,...` holds each key for
-    /// 0.2 s that long after input starts (`<from>-<to>:<key>`: all that
-    /// time), with or without focus. A key is a
-    /// letter, a digit, or `Enter`, `Esc`, `Tab`, `Back`, `Up`, `Down`,
-    /// `Left`, `Right` (the stand-in pad's table maps them to buttons).
+    /// 0.2 s that long after the keys' clock starts (`<from>-<to>:<key>`: all
+    /// that time; `f<from>-<to>:<key>`: from frame to frame of that clock),
+    /// with or without focus (`super::KeyScript`; `VICTORY_KEYS_FROM=d>=N`
+    /// starts the clock when the save has loaded). A key is a letter, a
+    /// digit, or `Enter`, `Esc`, `Tab`, `Back`, `Up`, `Down`, `Left`, `Right`
+    /// (the stand-in pad's table maps them to buttons).
     fn scripted() -> Vec<u8> {
-        static SCRIPT: LazyLock<(Instant, Vec<(Duration, Duration, u8)>)> = LazyLock::new(|| {
-            let list = std::env::var("VICTORY_KEYS").unwrap_or_default();
-            let keys = list.split(',').filter_map(|entry| {
-                let (at, key) = entry.split_once(':')?;
-                let vk = match key.trim() {
-                    "Enter" => 0x0D,
-                    "Esc" => 0x1B,
-                    "Tab" => 0x09,
-                    "Back" => 0x08,
-                    "Up" => 0x26,
-                    "Down" => 0x28,
-                    "Left" => 0x25,
-                    "Right" => 0x27,
-                    k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() => {
-                        k.as_bytes()[0].to_ascii_uppercase()
-                    }
-                    _ => return None,
-                };
-                let time = |t: &str| Duration::try_from_secs_f64(t.trim().parse().ok()?).ok();
-                let (from, to) = match at.split_once('-') {
-                    Some((from, to)) => (time(from)?, time(to)?),
-                    None => (time(at)?, time(at)? + Duration::from_millis(200)),
-                };
-                Some((from, to, vk))
-            });
-            (Instant::now(), keys.collect())
-        });
-        let (start, keys) = &*SCRIPT;
-        let now = start.elapsed();
-        keys.iter()
-            .filter(|&&(from, to, _)| (from..to).contains(&now))
-            .map(|&(_, _, vk)| vk)
-            .collect()
+        super::scripted_keys()
     }
 
     /// The foreground window is one of ours (the title's or our fallback).
@@ -1953,6 +2321,21 @@ mod tests {
         release(rest);
     }
 
+    /// (kmfix) Native mode: keys stay off the stand-in pad, mouse buttons and
+    /// wheel reach the keyboard as F13.. and 0x81, motion is the right stick.
+    #[test]
+    fn native_routing_keeps_keys_off_the_pad() {
+        let mut native = Native::default();
+        let mouse = Mouse { buttons: vec![mouse::LEFT], stick: (0.5, -0.25), raw: (3, 0), wheel: 1 };
+        let (pad, keys) = native.route(0, vec![key(b'W'), key(0x0D)], &mouse, (false, false, false));
+        assert_eq!((pad.left_y, pad.buttons & A, pad.right_x, pad.right_y), (0.0, 0, 0.5, -0.25));
+        let vks: Vec<u8> = keys.iter().map(|k| k.virtual_key).collect();
+        assert_eq!(vks, [b'W', 0x0D, 0x7c, 0x81]);
+        // In a menu the motion is not the camera.
+        let (pad, _) = native.route(0, Vec::new(), &mouse, (true, false, false));
+        assert_eq!((pad.right_x, pad.right_y), (0.0, 0.0));
+    }
+
     #[test]
     fn keys_feed_the_keyboard_and_the_stand_in_pad() {
         let (hub, host) = fake();
@@ -2143,6 +2526,58 @@ mod tests {
         let mut s = Script::new(steps, start, gap);
         let held = (0..=until / 10).map(|i| s.advance(i * 10, draws(i * 10))).collect();
         (s, held)
+    }
+
+    #[test]
+    fn scripted_keys_parse_seconds_spans_and_frames() {
+        let (keys, bad) = parse_keys("2:W, 3-5.5:j, f100-160:L, x:Q, 4:Nope, f9-3:W");
+        assert_eq!(
+            keys,
+            [(KeyTime::Ms(2000, 2200), b'W'), (KeyTime::Ms(3000, 5500), b'J'), (KeyTime::Frames(100, 160), b'L')]
+        );
+        assert_eq!(bad, ["x:Q", "4:Nope", "f9-3:W"]);
+    }
+
+    #[test]
+    fn scripted_keys_without_from_start_at_the_first_poll() {
+        let (keys, _) = parse_keys("1-2:W");
+        let mut s = KeyScript::new(keys, None);
+        assert!(s.held(7000, 0, 50).is_empty());
+        assert!(s.held(7990, 0, 60).is_empty());
+        assert_eq!(s.held(8000, 0, 61), [b'W']);
+        assert!(s.held(9000, 0, 70).is_empty());
+    }
+
+    #[test]
+    fn scripted_keys_clock_starts_once_the_draws_held_500_ms() {
+        let (keys, _) = parse_keys("1-3:W,f10-20:L");
+        let mut s = KeyScript::new(keys, Cond::parse("d>=2000"));
+        // Loading until 30 s, a short flash of the world at 20 s.
+        let draws = |ms: u64| if (20_000..20_300).contains(&ms) || ms >= 30_000 { 5000 } else { 40 };
+        let mut frame = 0;
+        let mut downs = Vec::new();
+        for ms in (0..40_000).step_by(10) {
+            if ms % 30 == 0 {
+                frame += 1;
+            }
+            let held = s.held(ms, draws(ms), frame);
+            downs.push((ms, held));
+        }
+        assert_eq!(s.started.map(|s| s.0), Some(30_500));
+        let at = |ms: u64| downs[(ms / 10) as usize].1.clone();
+        assert!(at(31_490).is_empty());
+        assert_eq!(at(31_500), [b'W']);
+        assert!(at(33_500).is_empty());
+        // Frame 10 of the clock: 10 frames of 30 ms after the start.
+        let frame0 = s.started.unwrap().1;
+        assert!(frame0 > 0);
+        assert!(at(30_500 + 9 * 30).iter().all(|&k| k != b'L'));
+        assert!(at(30_500 + 10 * 30 + 20).contains(&b'L'));
+        assert!(at(30_500 + 20 * 30 + 20).iter().all(|&k| k != b'L'));
+        let said = s.said.join("\n");
+        assert!(said.contains("keys' clock starts at 30.50 s"), "{said}");
+        assert_eq!(said.matches(" down at ").count(), 2);
+        assert_eq!(said.matches(" up at ").count(), 2);
     }
 
     /// The taps of a timed script, without running it to the end.

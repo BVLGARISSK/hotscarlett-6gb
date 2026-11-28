@@ -226,6 +226,12 @@ fn fit_into(area: &RECT, width: i32, height: i32) -> (i32, i32) {
     )
 }
 
+/// (kmfix) Whether `hwnd` is a title window (one [`hook`] put our procedure on).
+pub(crate) fn is_title_window(hwnd: HWND) -> bool {
+    // SAFETY: a plain query; a window that is gone or null has no property.
+    !hwnd.is_null() && !unsafe { wm::GetPropW(hwnd, TITLE_PROC) }.is_null()
+}
+
 /// Puts our procedure in front of the title's.
 fn hook(hwnd: HWND) {
     if hwnd.is_null() {
@@ -260,6 +266,16 @@ extern "system" fn window_proc(
     // menu. The mouse still opens it from the title bar.
     if message == wm::WM_SYSCOMMAND && wparam & 0xFFF0 == wm::SC_KEYMENU as usize {
         return 0;
+    }
+    // (kmfix) While the native mouse has the window (`VICTORY_NATIVE_INPUT=1`
+    // only; never set otherwise), no cursor over its client area.
+    if message == wm::WM_SETCURSOR
+        && (lparam & 0xFFFF) as u32 == wm::HTCLIENT
+        && super::gameinput::mouse::taken()
+    {
+        // SAFETY: a plain call.
+        unsafe { wm::SetCursor(std::ptr::null_mut()) };
+        return 1;
     }
     // SAFETY: the procedure `hook` stored, called the way the system would.
     unsafe {

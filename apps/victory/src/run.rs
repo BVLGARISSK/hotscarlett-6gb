@@ -54,14 +54,22 @@ pub fn run(
     victory_hle::modules::lifecycle::wait_for_previous();
     let cfg = victory_core::Config::load()?;
     let original = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
-    let prepared = victory_loader::prepare(&original)?;
+    let mut prepared = victory_loader::prepare(&original)?;
     let hash = prepared.original_hash.to_hex();
     match victory_game::identify(&hash) {
         Some(build) => println!("build          {} ({hash})", build.label),
         None => println!("build          unknown ({hash})"),
     }
 
-    let images = cfg.cache_subdir("images")?;
+    // (fox DLSS) `VICTORY_NATIVE_1440P=1` and `VICTORY_DLSS=dlaa`: the image
+    // is patched for a 2560x1440 output and scene (DLAA also puts the title
+    // on its FidelityFX path, which DLSS takes over), each field checked
+    // against the stock bytes first; the patched image goes to a folder of
+    // its own beside the stock one.
+    let images = match patch_1440p(&mut prepared, matches!(console, Console::SeriesX)) {
+        Some(folder) => cfg.cache_subdir(folder)?,
+        None => cfg.cache_subdir("images")?,
+    };
     victory_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
     let image = victory_loader::load(&prepared, &images)?;
     // The program is mapped from the copy `load` wrote: the file's bytes
@@ -162,7 +170,10 @@ pub fn run(
         show(name, dll.bind_imports(&with_dlls, policy)?);
     }
     let exe_name = exe.file_name().unwrap_or_default().to_string_lossy();
-    show(&exe_name, image.bind_imports(&with_dlls, policy)?);
+    // (fox DLSS) The title's FidelityFX calls go through ours when DLSS is on
+    // (bound as before otherwise).
+    let interposed = victory_hle::modules::fidelityfx::Interpose { inner: &with_dlls };
+    show(&exe_name, image.bind_imports(&interposed, policy)?);
     if execute {
         let size = image.info().size_of_image as usize;
         // SAFETY: the image stays mapped, and nothing of it has run yet.
@@ -198,6 +209,18 @@ pub fn run(
     // SAFETY: as above.
     #[cfg(windows)]
     unsafe { victory_hle::lockhook::install(image.base()) };
+    // (kmfix) Native keyboard: `VICTORY_KEYBOARD_EVENTS`, `VICTORY_NATIVE_KEYS`,
+    // `VICTORY_KEY_ACTIONS`, `VICTORY_KEY_BINDS` (all off unless asked for);
+    // refused, with a warning, on an image that is not the build its offsets are for.
+    // SAFETY: as above.
+    #[cfg(windows)]
+    unsafe {
+        victory_loader::keyboard_events::start_checked(
+            image.base(),
+            image.info().size_of_image as usize,
+            hash.as_str(),
+        )
+    };
     // SAFETY: imports are bound; from here on we run title code.
     let main = unsafe { Arc::new(image).spawn_main(dlls)? };
     let code = main
@@ -295,6 +318,109 @@ fn poke(base: usize, size: usize) {
 #[cfg(windows)]
 fn title_dll(host: &victory_hle::HostPolicy, dll: &str) -> bool {
     !host.allows(dll) && !victory_hle::registry().iter().any(|m| m.serves(dll))
+}
+
+/// (fox DLSS) `VICTORY_NATIVE_1440P=1` (or `VICTORY_DLSS=dlaa`, which needs
+/// it): patches `prepared` for a 2560x1440 output from a 2560x1440 scene,
+/// with DLAA also onto the title's FidelityFX path, and loads Streamline
+/// for it (`victory_hle::streamline::init`), which fails soft. Nothing is
+/// patched for an image that differs from the stock one anywhere in the
+/// fields, or for Series S; the reason is printed. The image cache folder
+/// for the patched image, `None` for the stock one.
+#[cfg(windows)]
+fn patch_1440p(prepared: &mut victory_loader::PreparedImage, series_x: bool) -> Option<&'static str> {
+    let asked = victory_hle::streamline::Asked::from_env();
+    let asked_1440p = std::env::var("VICTORY_NATIVE_1440P").as_deref() == Ok("1");
+    if asked.unknown.is_some() {
+        // (Logs that only `dlaa` is known.)
+        victory_hle::streamline::init(&asked);
+    }
+    if !asked_1440p && asked.mode.is_none() {
+        return None;
+    }
+    if !asked_1440p {
+        println!("display        VICTORY_DLSS: the 2560x1440 output is patched in as with VICTORY_NATIVE_1440P=1");
+    }
+    let refuse = |why: String| {
+        println!("display        1440p output left out: {why}; the title runs as stock (4K output, its own temporal pass)");
+        if asked.mode.is_some() {
+            victory_hle::streamline::refuse(format!("the 1440p output could not be patched in ({why})"));
+        }
+        None
+    };
+    if !series_x {
+        return refuse("the 1440p output is for the Series X profile only".into());
+    }
+    let hash = prepared.original_hash.to_hex();
+    if hash.as_str() != crate::native_1440p::RETAIL_BUILD {
+        return refuse(format!("build {hash} is not the retail build {}", crate::native_1440p::RETAIL_BUILD));
+    }
+    let output = match crate::native_1440p::output_1440p(1.0) {
+        Ok(edits) => edits,
+        Err(why) => return refuse(why),
+    };
+    let info = &prepared.info;
+    let offset = |rva: u32| info.rva_to_file_offset(rva).map(|o| o as usize);
+    if let Err(why) = crate::native_1440p::check(&prepared.bytes, &offset, &output) {
+        return refuse(format!("the image differs from the stock one: {why}"));
+    }
+    let mode = asked.mode;
+    let scale = mode.map_or(1.0, |m| m.scale());
+    let fidelityfx = crate::native_1440p::fidelityfx(scale, mode.map_or(0, |m| m.ffx_mode()));
+    let dlss = mode.is_some()
+        && match crate::native_1440p::check(&prepared.bytes, &offset, &fidelityfx) {
+            Ok(_) => victory_hle::streamline::init(&asked),
+            Err(why) => {
+                victory_hle::streamline::refuse(format!("the FidelityFX path differs from the stock image: {why}"));
+                false
+            }
+        };
+    let mut edits = output;
+    if let (true, Some(m)) = (dlss, mode) {
+        // The temporal pass at the mode's scale too, as the stock image
+        // pairs them; then the FidelityFX path.
+        edits = match crate::native_1440p::output_1440p(m.scale()) {
+            Ok(edits) => edits,
+            Err(why) => return refuse(why),
+        };
+        edits.extend(fidelityfx);
+    }
+    let (info, bytes) = (&prepared.info, &mut prepared.bytes);
+    let offset = |rva: u32| info.rva_to_file_offset(rva).map(|o| o as usize);
+    if let Err(why) = crate::native_1440p::apply(bytes, &offset, &edits) {
+        // (Checked above: not reached.)
+        return refuse(why);
+    }
+    for e in &edits {
+        println!("1440p patch    {:#010x} {}: {:02x?} -> {:02x?}", e.rva, e.what, e.stock, e.patched);
+    }
+    // SAFETY: nothing else runs yet; the display mode list and the draw
+    // state read these later.
+    unsafe {
+        std::env::set_var("VICTORY_DISPLAY_MODE", format!("{}x{}", crate::native_1440p::WIDTH, crate::native_1440p::HEIGHT));
+        std::env::set_var("VICTORY_NATIVE_1440P", "1");
+    }
+    if let (true, Some(m)) = (dlss, mode) {
+        let [w, h] = m.title_render([crate::native_1440p::WIDTH, crate::native_1440p::HEIGHT]);
+        println!(
+            "display        2560x1440 SDR, scene {w}x{h} (scale {}) through the title's FidelityFX path, DLSS {} in place of its upscaler",
+            m.scale(),
+            m.name()
+        );
+        use victory_hle::streamline::plan::Mode;
+        Some(match m {
+            Mode::Dlaa => "images/native-1440p-dlaa-sdr",
+            Mode::Quality => "images/native-1440p-dlss-quality-sdr",
+            Mode::Balanced => "images/native-1440p-dlss-balanced-sdr",
+            Mode::Performance => "images/native-1440p-dlss-performance-sdr",
+        })
+    } else {
+        println!(
+            "display        2560x1440 SDR, scene 2560x1440 (the title's own temporal pass){}",
+            if asked.mode.is_some() { "; DLSS not active (see the log)" } else { "" }
+        );
+        Some("images/native-1440p-sdr")
+    }
 }
 
 /// The DLLs among `imported` (the main image's static imports) that must

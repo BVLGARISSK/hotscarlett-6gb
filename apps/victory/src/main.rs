@@ -5,6 +5,8 @@
 
 mod census;
 mod inspect;
+#[cfg(windows)]
+mod native_1440p; // (fox DLSS) VICTORY_NATIVE_1440P=1, VICTORY_DLSS=dlaa image patches
 #[cfg(all(windows, feature = "diagnostics"))]
 mod replay;
 mod run;
