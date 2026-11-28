@@ -649,6 +649,14 @@ fn record(
         }
         found
     });
+    // `VICTORY_DLSS_PRESET`: the same model for every mode (0: the library's choice).
+    let preset = PLAN.get().map_or(0, |p| p.preset);
+    options.dlaa_preset = preset;
+    options.quality_preset = preset;
+    options.balanced_preset = preset;
+    options.performance_preset = preset;
+    options.ultra_performance_preset = preset;
+    options.ultra_quality_preset = preset;
     options.pre_exposure = if pre_exposure > 0.0 { pre_exposure } else { 1.0 };
     options.color_buffers_hdr = abi::boolean(camera.flags & plan::FFX_HIGH_DYNAMIC_RANGE != 0);
     options.use_auto_exposure = abi::boolean(textures[EXPOSURE].is_none());

@@ -125,6 +125,17 @@ pub struct Asked {
     pub reactive: bool,
     /// `VICTORY_STREAMLINE_LOG=<folder>`: Streamline's own log there, verbose.
     pub log_dir: Option<std::path::PathBuf>,
+    /// `VICTORY_DLSS_PRESET=<letter>`: the DLSS model preset for every mode (`sl::DLSSPreset`:
+    /// A = 1 ... O = 15; K and later are the transformer models), 0 (unset): the library's default.
+    pub preset: u32,
+}
+
+/// `VICTORY_DLSS_PRESET`'s letter as `sl::DLSSPreset` (A = 1, B = 2, ...), 0 for none or another value.
+pub fn preset(value: Option<&str>) -> u32 {
+    match value.map(|v| v.trim().to_ascii_uppercase()).as_deref() {
+        Some(v) if v.len() == 1 && ("A"..="O").contains(&v) => u32::from(v.as_bytes()[0] - b'A') + 1,
+        _ => 0,
+    }
 }
 
 impl Asked {
@@ -145,6 +156,7 @@ impl Asked {
             mvec: pair(var("VICTORY_DLSS_MV").as_deref()),
             reactive: var("VICTORY_DLSS_REACTIVE").is_none_or(|v| v.trim() != "0"),
             log_dir: folder("VICTORY_STREAMLINE_LOG"),
+            preset: preset(var("VICTORY_DLSS_PRESET").as_deref()),
         }
     }
 }

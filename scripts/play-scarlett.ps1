@@ -9,6 +9,7 @@
 #              VICTORY_STREAMLINE_DIR: Streamline 2.14's bin\x64). The output is then 2560x1440 (OP-lite's patch)
 # -NativeKeys f  OP-lite's native keyboard and mouse with the key file f (native-keys.txt: KEY = INPUT_ACTION, ...
 #              | INPUT_MENU_ACTION, ...). Without it the keyboard is the stand-in pad (Enter = A, ...), as before
+# -DlssPreset X  the DLSS model preset for every mode (K and later: the transformer models); default: the library's
 # -Streamline  the folder with sl.interposer.dll, sl.common.dll, sl.dlss.dll and nvngx_dlss.dll
 # -Victory     another victory.exe than target\<Build>\victory.exe
 # -Cache       shader and pipeline caches (default: %LOCALAPPDATA%\victory-scarlett-op\cache). A first run fills them
@@ -56,6 +57,7 @@ param(
     [ValidateSet('', 'dlaa', 'quality', 'balanced', 'performance')][string]$Dlss = '',
     [string]$Streamline = $env:VICTORY_STREAMLINE_DIR,
     [string]$NativeKeys = '',
+    [ValidatePattern('^[A-Oa-o]?$')][string]$DlssPreset = '',
     [string]$Victory = '',
     [string]$Cache = '',
     [string]$Data = '',
@@ -157,6 +159,7 @@ if ($Dlss) {
         throw "-Dlss needs -Streamline <folder with sl.interposer.dll> (NVIDIA Streamline 2.14, bin\x64)"
     }
     $set.VICTORY_DLSS = $Dlss; $set.VICTORY_STREAMLINE_DIR = $Streamline; $tests += "DLSS=$Dlss"
+    if ($DlssPreset) { $set.VICTORY_DLSS_PRESET = $DlssPreset.ToUpper(); $tests += "preset $($DlssPreset.ToUpper())" }
 }
 if ($Bare) { $tests += 'Bare' }
 if ($RefreshEach) { $set.VICTORY_REFRESH_ONCE = '0'; $tests += 'RefreshEach' }
