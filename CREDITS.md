@@ -10,7 +10,9 @@ Marvisak/VIctory
      └─ avatarmanz/VIctory-7900XTX (0a43566)
          └─ codec-d/cool_fox (f4b48ad)
              └─ Scarlett branch, scarlett-fox (bc264a4)
-                 └─ this branch, wip-perf
+                 ├─ OP-lite (Op-lite, 2026-11-28)
+                 │   └─ this branch, oplite-wip
+                 └─ wip-perf
 ```
 
 - **[VIctory](https://github.com/Marvisak/VIctory)** by **Marvisak** and its contributors: the loader, the
@@ -21,6 +23,10 @@ Marvisak/VIctory
 - **[codec-d/cool_fox](https://github.com/codec-d/cool_fox)**: the base of the Scarlett branch.
 - **The Scarlett branch (`scarlett-fox`) authors**: Series X mode, the memory hooks, shaders translated ahead,
   the launcher. Its full write-up is in [docs/README-scarlett-fox.md](docs/README-scarlett-fox.md).
+
+- **[Op-lite](https://github.com/Op-lite)**: the Scarlett branch and its continuation OP-lite, this
+  branch's base (speed, memory and picture fixes, DLSS through Streamline, audio, keyboard and mouse;
+  see [docs/README-oplite.md](docs/README-oplite.md) for its own credits).
 
 ## Taken into this branch
 
