@@ -83,3 +83,7 @@ game-folder.txt
 # Measured runs and personal helper scripts (logs name your folders)
 /runs/
 /robbie/
+
+# Your own settings and paths (HotScarlett launcher)
+/settings.txt
+/game-folder.txt

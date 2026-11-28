@@ -1,8 +1,8 @@
-# (wip-perf) A measured run: starts the game through play-scarlett.ps1 with every argument given here passed on,
+# (wip-perf) A measured run: starts the game through hotscarlett.ps1 with every argument given here passed on,
 # and writes everything the layer prints into runs\measure-<date>-<time>.log (the window stays empty meanwhile).
 #
 #   .\scripts\measure.ps1                       the baseline: no options
-#   .\scripts\measure.ps1 -BackMaxKB -1       any play-scarlett.ps1 options
+#   .\scripts\measure.ps1 -BackMaxKB -1       any hotscarlett.ps1 options
 #
 # Play for about two minutes in one spot (walk and turn a little), then close the game. The diagnostics build
 # logs, every 5 seconds: the frame line (fps, ms per frame, preparing, copies, copying back), the ten memory ranges
@@ -20,6 +20,6 @@ $header = "# measure.ps1 {0:yyyy-MM-dd HH:mm:ss} args: {1}" -f (Get-Date), $quot
 Set-Content -LiteralPath $log -Value $header -Encoding ascii
 Write-Host "Logging to $log"
 Write-Host 'The window stays empty while the game runs. Play about two minutes, then close the game.'
-$play = Join-Path $PSScriptRoot 'play-scarlett.ps1'
+$play = Join-Path $PSScriptRoot 'hotscarlett.ps1'
 cmd /c "powershell -NoProfile -ExecutionPolicy Bypass -File `"$play`" $quoted >> `"$log`" 2>&1"
 Write-Host "Done: $log"

@@ -1,0 +1,32 @@
+# HotScarlett settings. Edit with Notepad, save, then double-click Play-HotScarlett.cmd.
+# Lines starting with # are notes. Leave a value empty for the default.
+
+# Your own dump: the folder with game_scarlett_master.exe. Empty: you are asked to pick it on the first start.
+game =
+
+# Console the game runs as:
+#   x = Series X: 3840x2160 output, the best picture (needs a strong card: 12 GB+ VRAM recommended)
+#   s = Series S: 1920x1080 output, lighter (try this on 8 GB cards or with 16 GB RAM)
+console = x
+
+# DLSS, NVIDIA RTX cards only: off, quality, balanced, performance or dlaa.
+# quality looks like the console at less cost; performance is fastest; dlaa is the sharpest and slowest.
+dlss = off
+# DLSS needs NVIDIA Streamline (free): https://github.com/NVIDIA-RTX/Streamline/releases
+# Unzip it and put its bin\x64 folder here, e.g. C:\Tools\streamline-sdk-v2.14.16\bin\x64
+streamline =
+# DLSS model: K is the newest (transformer). Empty: the library's default.
+dlss_preset = K
+
+# The game's own ray tracing: off or on. On gives better light and is much slower.
+ray_tracing = off
+
+# Keyboard: pad (the keyboard acts as a controller: Enter = A, ...) or the name of a key file
+# for native keyboard and mouse (see README.md).
+keys = pad
+
+# Show the stats panel from the start: off or on. F3 shows and hides it at any time.
+panel = off
+
+# For testing only: extra VICTORY_ settings, NAME=value;NAME=value
+extra =

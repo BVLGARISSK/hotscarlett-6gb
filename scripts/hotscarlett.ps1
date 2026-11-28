@@ -1,57 +1,47 @@
-# Starts the title in Series X mode with this branch's current settings.
+# HotScarlett launcher. Most people never run this directly: double-click Play-HotScarlett.cmd, and set what
+# you want in settings.txt (made from settings.example.txt on the first start). Everything below is for testing.
 #
-#   .\scripts\play-scarlett.ps1 -Game 'D:\Games\MyDump'
+# What a start does, in order:
+#   1. reads settings.txt (a command-line option wins over it);
+#   2. asks for your dump's folder once if settings.txt has none (and saves it there);
+#   3. builds hotscarlett.exe if the source changed (needs Rust and the C++ build tools; see README.md);
+#      a start with nothing changed skips this in a second or two;
+#   4. translates the game's shaders ahead when needed (first start, new build, ray tracing switched):
+#      a few minutes, once; later starts go straight to the game;
+#   5. starts the game.
 #
-# -Game        your own dump: the folder with game_scarlett_master.exe (or that file itself).
-#              Remembered in game-folder.txt next to the repository's README, so later starts need no -Game.
-# -Build       diagfast (default when built: fat LTO, mimalloc), diag or release
-# -Dlss mode   DLSS through NVIDIA Streamline: dlaa, quality, balanced or performance (needs -Streamline or
-#              VICTORY_STREAMLINE_DIR: Streamline 2.14's bin\x64). The output stays the stock 3840x2160 (quality:
-#              scene 2560x1440, as Series X), so the interface is laid out right
-# -DlssOutput 1440  OP-lite's 2560x1440 output instead (cheaper, but HUD and tips come out 1.5 times too big)
-# -NativeKeys f  OP-lite's native keyboard and mouse with the key file f (native-keys.txt: KEY = INPUT_ACTION, ...
-#              | INPUT_MENU_ACTION, ...). Without it the keyboard is the stand-in pad (Enter = A, ...), as before
-# -DlssPreset X  the DLSS model preset for every mode (K and later: the transformer models); default: the library's
-# -KeepSettings  leave the title's saved screen size alone (by default it is set to the output size, below)
-# -Streamline  the folder with sl.interposer.dll, sl.common.dll, sl.dlss.dll and nvngx_dlss.dll
-# -Victory     another victory.exe than target\<Build>\victory.exe
-# -Cache       shader and pipeline caches (default: %LOCALAPPDATA%\victory-scarlett-op\cache). A first run fills them
-#              and is slow; faces can be missing in that first run and are right from the second.
-# -Data        saves (default: %LOCALAPPDATA%\victory\data, the layer's own and measure.ps1's)
-# -RayTracing  the title's own ray tracing (VICTORY_BVH_BUILDER=1): better light, much slower. Off by default.
-# -Bare        none of the standing settings below: only the folders (an A/B test of all of them at once)
-# -SeriesS     Series S mode (--console series-s): 1080p output, lighter on the card and memory
-# -AutoStart   presses through the start screens by itself, for a fresh start with no save
-# -NoProbeRays the base's picture with ray tracing off: bushes, trees and palms glow violet. By default the
-#              title's light probes are activated and every ray misses, as with an empty ray-tracing
-#              structure (no cost measured); the first start after a change of this re-translates shaders.
-# -Hooks       with the memory hooks: faster, but they can show a few small textures with old contents for a
-#              moment. Off by default until that is fixed.
-# -NoPrecompile  skip the step below
-# -OnlyPrecompile  do the step below and stop, without starting the game
-# wip-perf (measured 2026-11-27 on an RTX 5070 Ti / 9800X3D, standing on the dock after loading a save:
-# 120-130 ms a frame before, 36 ms after; the upload pool itself is in the build, VICTORY_UPLOAD_POOL_MB):
-# -NoBeside      the title's writes next to the write guards open the guarded block, as before (on by default:
-#                VICTORY_COPY_BESIDE=1, VICTORY_STORE_BESIDE=1; guard-lock waits 38 -> 8 ms a frame)
-# -BackMaxKB n   shader writes to ranges over n KiB are not copied back into title memory (default 256: copy-back
-#                23 -> 1 MB a frame, 45 -> 36 ms a frame; -1 copies everything back, as before)
-# -NoWaterFix    the water's shader fixes off (VICTORY_WATER_TILE_SLOTS=0, VICTORY_THREAD_TICKET=0): the
-#                water light's tile lists one slot a lane (fxceless cd93552) and console threads from a
-#                group counter (trustno1 854f57f) are on by default; translated again after a change
-# -SkipWaterLight  leave the two water light programs out (the old workaround: no dark slabs, but flat
-#                steel-blue water; VICTORY_SKIP_PIPELINES)
-# -RefreshEach   VICTORY_REFRESH_ONCE=0: host copies refreshed at each use, not once per list (picture fix for
-#                stretched meshes in some forks; may cost time)
-# -PortConstants VICTORY_PORT_CONSTANTS=1 (Yaekai): the title's 32-bit graphics heap used in place by the card
-#                (measured slower here: the card reads it from system memory, 150 ms a frame)
-# -Extra "NAME=value;NAME=value"  any settings, last word
-# -More        other settings, last word: -More @{ VICTORY_LOG = 'warn' }
+# Options (all optional; the settings.txt line for each in brackets):
+# -Game dir        your dump: the folder with game_scarlett_master.exe [game]
+# -SeriesS         Series S mode: 1080p output, lighter on the card and memory [console = s]
+# -Dlss mode       DLSS on RTX cards: quality, balanced, performance or dlaa [dlss]. The output stays 3840x2160
+#                  (quality draws the scene at 2560x1440, as a Series X does), so the interface is right.
+# -Streamline dir  NVIDIA Streamline's bin\x64 folder (sl.interposer.dll, sl.dlss.dll, nvngx_dlss.dll) [streamline]
+# -DlssPreset X    DLSS model preset, K and later = the transformer models [dlss_preset]
+# -RayTracing      the game's own ray tracing: better light, much slower [ray_tracing = on]
+# -NativeKeys f    native keyboard and mouse with the key file f [keys]; without it the keyboard acts as a pad
+# -Panel           the stats panel from the start (F3 shows and hides it anyway) [panel = on]
+# -Extra "A=1;B=2" any VICTORY_ settings, for testing [extra]
+# -NoBuild         do not build, use the exe as it is
+# -Build profile   diagfast (default: fastest, with the panel and logs), diag or release
 #
-# Before the game starts, the game's shaders are translated ahead (victory.exe shaders <shaders.rpf>) whenever
-# that is needed: on the first start, after a new build of victory.exe, and after a change of a setting that
-# changes the translation (-RayTracing, -NoProbeRays). It takes a few minutes and is remembered in the cache
-# folder, so later starts go straight to the game. Without it the first session translates while playing:
-# slow, and faces can be drawn wrong for that session.
+# For testers of the layer itself:
+# -DlssOutput 1440  OP-lite's 2560x1440 output with DLSS (cheaper, but the HUD comes out 1.5 times too big)
+# -KeepSettings    leave the game's saved screen size alone (by default it is set to the output size)
+# -Program path    another hotscarlett.exe than target\<Build>\hotscarlett.exe
+# -Cache dir       shader and pipeline caches (default %LOCALAPPDATA%\HotScarlett\cache)
+# -Data dir        saves (default %LOCALAPPDATA%\victory\data)
+# -Bare            none of the standing settings: only the folders (an A/B test of all of them at once)
+# -AutoStart       presses through the start screens by itself
+# -NoProbeRays     with ray tracing off, the light probes not activated (bushes and palms then glow violet)
+# -Hooks / -NoHooks  the memory hooks: faster, but a few small textures can show old contents for a moment
+# -NoPrecompile / -OnlyPrecompile  skip step 4 / do only step 4
+# -RefreshEach     host copies refreshed at each use, not once per list
+# -NoBeside        the title's writes next to the write guards open the guarded block, as before
+# -BackMaxKB n     shader writes to ranges over n KiB are not copied back (default 256; -1: all)
+# -NoWaterFix      the water's shader fixes off
+# -SkipWaterLight  the two water light programs left out (old workaround)
+# -PortConstants   the title's 32-bit graphics heap used in place by the card (measured slower)
+# -More @{...}     other settings, last word
 #
 # Run it from a normal window, not as administrator.
 param(
@@ -63,7 +53,9 @@ param(
     [switch]$KeepSettings,
     [ValidatePattern('^[A-Oa-o]?$')][string]$DlssPreset = '',
     [ValidateSet('4k', '1440')][string]$DlssOutput = '4k',
-    [string]$Victory = '',
+    [string]$Program = '',
+    [switch]$NoBuild,
+    [switch]$Panel,
     [string]$Cache = '',
     [string]$Data = '',
     [switch]$RayTracing,
@@ -87,26 +79,101 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$remembered = Join-Path $root 'game-folder.txt'
 
-if (-not $Game -and (Test-Path -LiteralPath $remembered)) { $Game = (Get-Content -LiteralPath $remembered -TotalCount 1) }
-if (-not $Game) { throw "Say where your dump is: .\scripts\play-scarlett.ps1 -Game 'D:\Games\MyDump'" }
+# 1. settings.txt: "name = value" lines; made from settings.example.txt on the first start. An option given on
+# the command line wins over its line.
+$settingsFile = Join-Path $root 'settings.txt'
+if (-not (Test-Path -LiteralPath $settingsFile)) {
+    Copy-Item -LiteralPath (Join-Path $root 'settings.example.txt') -Destination $settingsFile
+    Write-Host "Made settings.txt (your settings: edit it with Notepad, then start again)."
+}
+$conf = @{}
+foreach ($line in Get-Content -LiteralPath $settingsFile) {
+    if ($line -match '^\s*([a-z_]+)\s*=\s*(.*?)\s*$') { $conf[$Matches[1]] = $Matches[2].Trim('"') }
+}
+function Setting([string]$name) { if ($conf.ContainsKey($name)) { $conf[$name] } else { '' } }
+function SettingOn([string]$name) { (Setting $name) -match '^(on|yes|true|1)$' }
+function SaveSetting([string]$name, [string]$value) {
+    $lines = @(Get-Content -LiteralPath $settingsFile)
+    $found = $false
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match "^\s*$name\s*=") { $lines[$i] = "$name = $value"; $found = $true; break }
+    }
+    if (-not $found) { $lines += "$name = $value" }
+    Set-Content -LiteralPath $settingsFile -Value $lines -Encoding utf8
+}
+$given = $PSBoundParameters
+if (-not $given.ContainsKey('Game')) { $Game = Setting 'game' }
+if (-not $given.ContainsKey('SeriesS') -and (Setting 'console') -match '^(s|series ?s)$') { $SeriesS = $true }
+if (-not $given.ContainsKey('Dlss')) {
+    $d = (Setting 'dlss').ToLower()
+    if ($d -in 'quality', 'balanced', 'performance', 'dlaa') { $Dlss = $d }
+    elseif ($d -and $d -ne 'off') { throw "settings.txt: dlss = $d is not one of off, quality, balanced, performance, dlaa" }
+}
+if (-not $given.ContainsKey('Streamline') -and (Setting 'streamline')) { $Streamline = Setting 'streamline' }
+if (-not $given.ContainsKey('DlssPreset') -and (Setting 'dlss_preset') -match '^[A-Oa-o]$') { $DlssPreset = Setting 'dlss_preset' }
+if (-not $given.ContainsKey('RayTracing') -and (SettingOn 'ray_tracing')) { $RayTracing = $true }
+if (-not $given.ContainsKey('NativeKeys')) {
+    $k = Setting 'keys'
+    if ($k -and $k -ne 'pad') { $NativeKeys = if ([System.IO.Path]::IsPathRooted($k)) { $k } else { Join-Path $root $k } }
+}
+if (-not $given.ContainsKey('Panel') -and (SettingOn 'panel')) { $Panel = $true }
+if (-not $given.ContainsKey('Extra') -and (Setting 'extra')) { $Extra = Setting 'extra' }
+
+# 2. The dump's folder: asked for once (a folder picker), then kept in settings.txt. An older game-folder.txt
+# is taken over.
+$old = Join-Path $root 'game-folder.txt'
+if (-not $Game -and (Test-Path -LiteralPath $old)) { $Game = (Get-Content -LiteralPath $old -TotalCount 1) }
+if (-not $Game) {
+    Add-Type -AssemblyName System.Windows.Forms
+    $pick = New-Object System.Windows.Forms.FolderBrowserDialog
+    $pick.Description = 'HotScarlett: pick your dump''s folder (the one with game_scarlett_master.exe)'
+    $pick.ShowNewFolderButton = $false
+    if ($pick.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { throw 'No game folder picked. Set "game =" in settings.txt, or start again and pick it.' }
+    $Game = $pick.SelectedPath
+}
 $Game = $Game.Trim().Trim('"')
 if ((Test-Path -LiteralPath $Game -PathType Leaf) -and $Game.EndsWith('.exe')) { $Game = Split-Path -Parent $Game }
 $exe = Join-Path $Game 'game_scarlett_master.exe'
-if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "No game_scarlett_master.exe in $Game. -Game is the folder of your dump." }
-Set-Content -LiteralPath $remembered -Value $Game -Encoding utf8
+if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+    throw "No game_scarlett_master.exe in $Game. Fix the ""game ="" line in settings.txt: it is the folder of your dump."
+}
+if ((Setting 'game') -ne $Game) { SaveSetting 'game' $Game; Write-Host "Game folder saved in settings.txt: $Game" }
 
-# Without -Build: the first of diagfast, diag and release that is built
-if (-not $Victory -and -not $PSBoundParameters.ContainsKey('Build')) {
-    $Build = @('diagfast', 'diag', 'release') | Where-Object { Test-Path -LiteralPath (Join-Path $root "target\$_\victory.exe") } | Select-Object -First 1
-    if (-not $Build) { $Build = 'diagfast' }
+# 3. Build when the source changed (cargo finds out by itself; nothing changed: a second or two).
+$features = if ($Build -eq 'release') { 'mimalloc' } else { 'diagnostics,mimalloc' }
+$buildCommand = "cargo build --profile $Build -p victory --features $features --locked"
+if (-not $Program) { $Program = Join-Path $root "target\$Build\hotscarlett.exe" }
+$cargo = Get-Command cargo -ErrorAction SilentlyContinue
+if (-not $NoBuild -and -not $given.ContainsKey('Program')) {
+    if ($cargo) {
+        if (-not (Test-Path -LiteralPath $Program)) {
+            Write-Host 'Building HotScarlett (the first build takes 5-15 minutes; later ones only rebuild what changed)...'
+        }
+        Push-Location $root
+        try { & cargo build --profile $Build -p victory --features $features --locked } finally { Pop-Location }
+        if ($LASTEXITCODE -ne 0) { throw "The build failed (see above). The command was: $buildCommand" }
+    } elseif (-not (Test-Path -LiteralPath $Program)) {
+        Write-Host ''
+        Write-Host 'HotScarlett is not built yet, and Rust is not installed. You need, once:' -ForegroundColor Yellow
+        Write-Host '  1. Visual Studio Build Tools with "Desktop development with C++"'
+        Write-Host '  2. Rust (rustup)'
+        Write-Host 'Both can be installed with these two commands in a PowerShell window:'
+        Write-Host '  winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"'
+        Write-Host '  winget install Rustlang.Rustup'
+        Write-Host 'Then close this window, open a new one, and start Play-HotScarlett.cmd again.'
+        exit 1
+    }
 }
-if (-not $Victory) { $Victory = Join-Path $root "target\$Build\victory.exe" }
-if (-not (Test-Path -LiteralPath $Victory -PathType Leaf)) {
-    throw "No $Victory. Build it first: cargo build --profile diagfast -p victory --features diagnostics,mimalloc --locked"
+if (-not (Test-Path -LiteralPath $Program -PathType Leaf)) { throw "No $Program. Build it: $buildCommand" }
+$Victory = $Program
+
+# Caches: %LOCALAPPDATA%\HotScarlett\cache; an existing one of the earlier name is used as it is (no recompiling).
+if (-not $Cache) {
+    $Cache = Join-Path $env:LOCALAPPDATA 'HotScarlett\cache'
+    $earlier = Join-Path $env:LOCALAPPDATA 'victory-scarlett-op\cache'
+    if (-not (Test-Path -LiteralPath $Cache) -and (Test-Path -LiteralPath $earlier)) { $Cache = $earlier }
 }
-if (-not $Cache) { $Cache = Join-Path $env:LOCALAPPDATA 'victory-scarlett-op\cache' }
 if (-not $Data) { $Data = Join-Path $env:LOCALAPPDATA 'victory\data' }
 New-Item -ItemType Directory -Force -Path $Cache, $Data | Out-Null
 
@@ -150,6 +217,7 @@ if ($Hooks -and -not $NoHooks) {
 }
 if (-not $NoProbeRays -and -not $RayTracing) { $set.VICTORY_PROBE_RAYS = '1' }
 if ($RayTracing) { $set.VICTORY_BVH_BUILDER = '1' }
+if ($Panel) { $set.VICTORY_PANEL = '1' }
 if ($AutoStart) {
     $set.VICTORY_AUTO_INPUT = 'd>=15,rep(A,1,d<10),w3,d>=20,w1,rep(A,1,d>=35),w1.5,Down,w7,Down,w0.6,A,w1.5,A,w0.7,Down,w0.5,A,w0.7,Down,w0.5,A'
 }
@@ -159,9 +227,10 @@ if ($NativeKeys) {
     $set.VICTORY_KEYBOARD_EVENTS = '1'; $set.VICTORY_NATIVE_INPUT = '1'; $set.VICTORY_NATIVE_KEYS = (Resolve-Path -LiteralPath $NativeKeys).Path
     $tests += 'NativeKeys'
 }
+if ($Dlss -and $SeriesS) { Write-Warning 'DLSS is for Series X mode only: starting without it.'; $Dlss = '' }
 if ($Dlss) {
     if (-not $Streamline -or -not (Test-Path -LiteralPath (Join-Path $Streamline 'sl.interposer.dll'))) {
-        throw "-Dlss needs -Streamline <folder with sl.interposer.dll> (NVIDIA Streamline 2.14, bin\x64)"
+        throw "DLSS needs NVIDIA Streamline: download it from https://github.com/NVIDIA-RTX/Streamline/releases, unzip it, and put its bin\x64 folder (the one with sl.interposer.dll) on the ""streamline ="" line of settings.txt"
     }
     $set.VICTORY_DLSS = $Dlss; $set.VICTORY_STREAMLINE_DIR = $Streamline; $tests += "DLSS=$Dlss"
     if ($DlssOutput -eq '4k') { $set.VICTORY_DLSS_OUTPUT = '4k'; $tests += 'output 4K' } else { $tests += 'output 1440p' }
@@ -221,7 +290,7 @@ $stamp = '{0}|{1}|{2}|probe={3}|rays={4}|water={5}{6}' -f $built.Length, $built.
 $have = if (Test-Path -LiteralPath $mark) { Get-Content -LiteralPath $mark -TotalCount 1 } else { '' }
 if (-not $NoPrecompile -and $have -ne $stamp) {
     if (Test-Path -LiteralPath $rpf -PathType Leaf) {
-        Write-Host 'Translating the game''s shaders ahead (needed once per build and setting; a few minutes)...'
+        Write-Host 'Translating the game''s shaders ahead: a few minutes, once per build and setting. Later starts skip this.'
         & $Victory shaders $rpf
         if ($LASTEXITCODE -eq 0) {
             Set-Content -LiteralPath $mark -Value $stamp -Encoding utf8
@@ -237,6 +306,7 @@ if ($OnlyPrecompile) { exit 0 }
 $console = if ($SeriesS) { 'series-s' } else { 'series-x' }
 Write-Host ("{3} mode, {0} build, ray tracing {1}, memory hooks {2}" -f $Build, $(if ($RayTracing) { 'on' } else { 'off' }), $(if ($Hooks -and -not $NoHooks) { 'on' } else { 'off' }), $(if ($SeriesS) { 'Series S' } else { 'Series X' }))
 Write-Host "Cache: $Cache"
+Write-Host 'F3 shows the stats panel. Close the game window to stop.'
 Write-Host "Saves: $Data"
 & $Victory run $exe --console $console --execute
 exit $LASTEXITCODE
