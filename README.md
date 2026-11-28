@@ -16,6 +16,9 @@ credits: [CREDITS.md](CREDITS.md).
 
 ## Quick start
 
+First time? The full step-by-step guide (installing the tools, what each command does, switches,
+measuring, updating, troubleshooting) is in **[docs/SETUP.md](docs/SETUP.md)**.
+
 1. **Install once:** [Rust](https://rustup.rs) and the Visual Studio C++ build tools with a Windows SDK.
 2. **Build** (PowerShell, in this folder):
 
