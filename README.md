@@ -9,6 +9,18 @@ PC and translates its graphics to Direct3D 12.
 > **No game files are included, and none will be shared.** You need your own dump: a folder with
 > `game_scarlett_master.exe` and `shaders.rpf` in it.
 
+## Download
+
+Get the newest zip from **[Releases](https://git.ctag-cf.com/hotdaduska/hotscarlett/releases)**, or clone it with
+git (see the quick start below).
+
+| Version | File | SHA-256 | VirusTotal |
+|---|---|---|---|
+| v0.1.0 | HotScarlett-v0.1.0.zip | `126829673cb48e4ea42af335761ad5f998dfdfdd626ef50639daca78f27f3ef0` | [scan](https://www.virustotal.com/gui/file/126829673cb48e4ea42af335761ad5f998dfdfdd626ef50639daca78f27f3ef0) |
+
+To check that your download is the scanned file, run `Get-FileHash HotScarlett-v0.1.0.zip` in PowerShell and
+compare it with the hash above. The zip holds only source code and scripts; the program is built on your PC.
+
 ## What you need
 
 | | Minimum | Recommended |
