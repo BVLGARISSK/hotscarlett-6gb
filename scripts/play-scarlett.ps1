@@ -10,6 +10,7 @@
 #              and is slow; faces can be missing in that first run and are right from the second.
 # -Data        saves (default: %LOCALAPPDATA%\victory-scarlett\data)
 # -RayTracing  the title's own ray tracing (VICTORY_BVH_BUILDER=1): better light, much slower. Off by default.
+# -SeriesS     Series S mode (--console series-s): 1080p output, lighter on the card and memory
 # -AutoStart   presses through the start screens by itself, for a fresh start with no save
 # -NoProbeRays the base's picture with ray tracing off: bushes, trees and palms glow violet. By default the
 #              title's light probes are activated and every ray misses, as with an empty ray-tracing
@@ -51,6 +52,7 @@ param(
     [string]$Data = '',
     [switch]$RayTracing,
     [switch]$AutoStart,
+    [switch]$SeriesS,
     [switch]$NoProbeRays,
     [switch]$ProbeRays,
     [switch]$Hooks,
@@ -78,6 +80,10 @@ $exe = Join-Path $Game 'game_scarlett_master.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "No game_scarlett_master.exe in $Game. -Game is the folder of your dump." }
 Set-Content -LiteralPath $remembered -Value $Game -Encoding utf8
 
+# Without -Build: the diag build, or the release build when only that one is built
+if (-not $Victory -and -not $PSBoundParameters.ContainsKey('Build') -and
+    -not (Test-Path -LiteralPath (Join-Path $root 'target\diag\victory.exe')) -and
+    (Test-Path -LiteralPath (Join-Path $root 'target\release\victory.exe'))) { $Build = 'release' }
 if (-not $Victory) { $Victory = Join-Path $root "target\$Build\victory.exe" }
 if (-not (Test-Path -LiteralPath $Victory -PathType Leaf)) {
     throw "No $Victory. Build it first: cargo build --profile diag -p victory --features diagnostics --locked"
@@ -181,8 +187,9 @@ if (-not $NoPrecompile -and $have -ne $stamp) {
 }
 if ($OnlyPrecompile) { exit 0 }
 
-Write-Host ("Series X mode, {0} build, ray tracing {1}, memory hooks {2}" -f $Build, $(if ($RayTracing) { 'on' } else { 'off' }), $(if ($Hooks -and -not $NoHooks) { 'on' } else { 'off' }))
+$console = if ($SeriesS) { 'series-s' } else { 'series-x' }
+Write-Host ("{3} mode, {0} build, ray tracing {1}, memory hooks {2}" -f $Build, $(if ($RayTracing) { 'on' } else { 'off' }), $(if ($Hooks -and -not $NoHooks) { 'on' } else { 'off' }), $(if ($SeriesS) { 'Series S' } else { 'Series X' }))
 Write-Host "Cache: $Cache"
 Write-Host "Saves: $Data"
-& $Victory run $exe --execute
+& $Victory run $exe --console $console --execute
 exit $LASTEXITCODE
