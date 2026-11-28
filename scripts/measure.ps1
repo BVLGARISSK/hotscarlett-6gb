@@ -1,8 +1,8 @@
-# (ROBBIE) A measured run: starts the game through play-scarlett.ps1 with every argument given here passed on,
+# (wip-perf) A measured run: starts the game through play-scarlett.ps1 with every argument given here passed on,
 # and writes everything the layer prints into runs\measure-<date>-<time>.log (the window stays empty meanwhile).
 #
 #   .\scripts\measure.ps1                       the baseline: no options
-#   .\scripts\measure.ps1 -MipDrop 1 -Speed     any play-scarlett.ps1 options
+#   .\scripts\measure.ps1 -BackMaxKB -1       any play-scarlett.ps1 options
 #
 # Play for about two minutes in one spot (walk and turn a little), then close the game. The diagnostics build
 # logs, every 5 seconds: the frame line (fps, ms per frame, preparing, copies, copying back), the ten memory ranges

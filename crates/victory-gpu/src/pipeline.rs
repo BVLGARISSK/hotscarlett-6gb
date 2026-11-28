@@ -509,7 +509,7 @@ pub(crate) fn making() -> u64 {
 static DROPS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
 
 /// Shader hashes as printed in the pipeline diagnostics.
-// (ROBBIE) In every build: the launcher leaves the water light programs out with it.
+// (wip-perf) In every build: the launcher leaves the water light programs out with it.
 #[cfg(windows)]
 fn parse_skip_hashes(value: &str) -> Vec<String> {
     value
@@ -530,7 +530,7 @@ fn parse_skip_hashes(value: &str) -> Vec<String> {
         .collect()
 }
 
-// (ROBBIE) In every build: the launcher leaves the water light programs out with it.
+// (wip-perf) In every build: the launcher leaves the water light programs out with it.
 #[cfg(windows)]
 fn skipped_shader(p: &Pipeline) -> Option<&str> {
     static HASHES: OnceLock<Vec<String>> = OnceLock::new();
@@ -547,7 +547,7 @@ fn skipped_shader(p: &Pipeline) -> Option<&str> {
         .map(|shader| shader.hash.as_str())
 }
 
-// (ROBBIE) In every build: the launcher leaves the water light programs out with it.
+// (wip-perf) In every build: the launcher leaves the water light programs out with it.
 #[cfg(windows)]
 pub(crate) fn is_skipped(this: This) -> bool {
     !this.is_null() && skipped_shader(pipeline(this)).is_some()

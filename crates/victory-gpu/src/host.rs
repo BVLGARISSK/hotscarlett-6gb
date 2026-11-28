@@ -1193,10 +1193,10 @@ fn create() -> windows::core::Result<Host> {
                 tracing::warn!("crash tracing asked for and not there: no device-removed data settings");
             }
         }
-        // (ROBBIE) Before the driver takes address space: the upload pool (once).
+        // (wip-perf) Before the driver takes address space: the upload pool (once).
         crate::upload::reserve_pool();
         crate::upload::map_range_once("right before the host device was made");
-        // (ROBBIE, diagnostics) `VICTORY_PROBE_CUDA=1`: CUDA started by itself first, to see what its
+        // (wip-perf, diagnostics) `VICTORY_PROBE_CUDA=1`: CUDA started by itself first, to see what its
         // start takes of [4 GiB, 2^37) apart from the device.
         if std::env::var("VICTORY_PROBE_CUDA").is_ok_and(|v| v.trim() == "1") {
             crate::upload::probe_cuda();
@@ -1215,7 +1215,7 @@ fn create() -> windows::core::Result<Host> {
             crate::tdr::log();
         }
         let device = device.ok_or_else(windows::core::Error::empty)?;
-        // (ROBBIE) What the driver took of [4 GiB, 2^37) by now.
+        // (wip-perf) What the driver took of [4 GiB, 2^37) by now.
         crate::upload::map_range_once("right after the host device was made");
         // Before anything is made with it (`VICTORY_RECORD`).
         #[cfg(feature = "diagnostics")]
@@ -8463,7 +8463,7 @@ impl HostList {
     ) {
         let mut deferred = self.deferred();
         let key = (std::sync::Arc::as_ptr(shadow) as usize, address, len);
-        // (ROBBIE, from clankenjoyer/scarlet-fps 24e9826) `VICTORY_GPU_BACK_MAX_KB=n`; unset:
+        // (wip-perf, from clankenjoyer/scarlet-fps 24e9826) `VICTORY_GPU_BACK_MAX_KB=n`; unset:
         // every range, as before. A range over n KiB is not copied back and nothing waits for
         // it; 0 copies none. What shaders write there stays on the card.
         static MOST: OnceLock<Option<usize>> = OnceLock::new();

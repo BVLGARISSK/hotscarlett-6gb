@@ -1,137 +1,161 @@
-# OP-lite
+# VIctory Scarlett WIP (`wip-perf`), state of 2026-11-28
 
-OP-lite runs the Xbox Series X build of the game natively on a Windows PC, from files you supply yourself.
-It is a fork of [cool_fox](https://github.com/codec-d/cool_fox) (itself a fork of [VIctory](https://github.com/Marvisak/VIctory)),
-tuned for **NVIDIA RTX cards** with the goal of a stable 30 fps at native 1440p without giving up any of the picture.
-It is not there yet, but it is a lot closer than where it started.
+A work-in-progress fork of the **Scarlett** branch of [VIctory](https://github.com/Marvisak/VIctory), the
+Xbox Series high-level emulation layer, tuned for **NVIDIA cards on Windows**. It runs the Series X build of
+the title about **3× faster** than the branch it started from on the same PC, and fixes the
+`Failed to allocate upload buffer` crash that NVIDIA users hit a few minutes in.
 
-**This repository contains no game files, code or assets.** You need your own copy of the game. OP-lite is not affiliated
-with or endorsed by the game's developer or publisher.
+> **This repository contains no game files, code or assets.** You need your own dump of the game (a folder
+> with `game_scarlett_master.exe` in it). Don't open issues asking for game files.
 
-## Run it (best settings)
+Based on the `scarlett-fox` branch at `bc264a4` (its own README is kept as
+[docs/README-scarlett-fox.md](docs/README-scarlett-fox.md); everything there still applies). Full lineage and
+credits: [CREDITS.md](CREDITS.md).
 
-Requirements: Windows 10/11 x64, an AVX2 CPU, a Direct3D 12 GPU with shader model 6.6 and mesh shaders (tested on an
-RTX 4080 SUPER), 32 GB RAM, the pinned Rust toolchain and the MSVC build tools with a Windows SDK, and your own dump of the game.
+---
 
-```powershell
-git clone https://github.com/Op-lite/OP-lite
-cd OP-lite
-git checkout scarlett-fox
-cargo build --profile diagfast -p victory --features diagnostics,mimalloc
-.\Play-OPlite.cmd "D:\Games\YourGameFolder"
-```
+## Quick start
 
-That's it: `Play-OPlite.cmd` runs `scripts\play-best.ps1`, which sets every switch listed under
-[Best settings](#best-settings) and starts the game. The game window is titled **Op-lite** and shows fps, ms, draws and
-shader status in its caption.
+1. **Install once:** [Rust](https://rustup.rs) and the Visual Studio C++ build tools with a Windows SDK.
+2. **Build** (PowerShell, in this folder):
 
-- **First start:** expect a minute or two of stutter while pipelines are compiled (the caption says
-  `COMPILING SHADERS (n left)`, then `WARMED UP`). Later starts are faster.
-- **DLSS (DLAA at native resolution):** needs NVIDIA Streamline 2.14 (`nvngx_dlss.dll`, `sl.interposer.dll`, `sl.common.dll`,
-  `sl.dlss.dll`). Set `$env:VICTORY_STREAMLINE_DIR` to its `bin\x64` folder before starting, or remove `VICTORY_DLSS` from the
-  script to use the game's own upscaler.
-- **Keyboard and mouse:** on by default (`VICTORY_KEYBOARD_EVENTS=1`, `VICTORY_NATIVE_INPUT=1`). Point
-  `$env:VICTORY_NATIVE_KEYS` at a key file (GTA V Enhanced-style layout). The mouse is only captured when **no controller
-  is connected** — turn the controller off, then click into the window. Left Alt or the Windows key frees the cursor.
-- **Ray tracing:** off. Add `$env:VICTORY_BVH_BUILDER = "1"` to turn the game's ray tracing on (correct indoor light, but
-  roughly 95-150 ms a frame today and a long first warm-up).
+   ```powershell
+   cargo build --profile diag -p victory --features diagnostics --locked
+   ```
 
-## Performance (RTX 4080 SUPER, Ryzen 7 9800X3D, 32 GB, 2560x1440 native, DLSS DLAA, ray tracing off)
+3. **Run:**
 
-Frame times are medians of 5-second averages. Lower is better; 33.3 ms = 30 fps.
+   ```powershell
+   .\scripts\play-scarlett.ps1 -Game 'D:\Games\YourDump'
+   ```
 
-| When | Build | 6-minute route (new game) | Busiest open world (>8k draws) | Hand-played open world |
-|---|---|---|---|---|
-| 2026-11-27 morning | best of the day (run-353) | 39.4 ms (slowest 10 %: 52 ms) | ~56 ms | 53-58 ms |
-| 2026-11-27 evening | + mimalloc, fat LTO, descriptor fills aside | 37.9 ms | 51.5 ms | 44 ms |
-| 2026-11-28 | + stale-table fix, leak fix, open lists | 37.7 ms (slowest 10 %: 51 ms) | 51.1 ms | 47-48 ms |
-| **2026-11-28** | **+ faster page guards (current)** | **35.6 ms (slowest 10 %: 49 ms)** | — | — |
+   Or drag your game folder onto `Play-Scarlett.cmd`. The folder is remembered, so after that a double-click
+   is enough.
 
-By scene in hand-played sessions with the current settings: menus and loading 33 ms (30 fps); quiet areas 39-41 ms;
-busy streets 45-47 ms; the busiest city scenes and police chases 55-65 ms. Memory: about 32-34 GB of process commit, now
-flat over long sessions (it used to keep climbing). Ray tracing on: 95-150 ms.
+The first start translates all shaders ahead (a console counts for a few minutes). It happens only once, and
+again after a change to the shader translator. A rebuild that only touches `victory-gpu` keeps the cache.
 
-## What was fixed
+Run it from a normal window, not as administrator.
 
-- **Speed**
-  - mimalloc as the allocator and a fat-LTO build profile (`diagfast`): about −5 ms in busy scenes.
-  - Descriptor slots are made on threads of ours instead of the game's recording threads (`VICTORY_FILL_ASIDE`).
-  - Write faults and page protection changes no longer wait on the guards' lock (`VICTORY_GUARDS_FAST`, with a
-    `=verify` mode that proves no write is missed).
-  - New command lists are left open instead of closed and reset ~200 times a frame (`VICTORY_LISTS_OPEN`, `VICTORY_BATCH_KEEP`).
-  - The GPU keep-awake loop is off (`VICTORY_CARD_AWAKE=0`); send buffers sized to stop RAM churn (`VICTORY_SEND_SPARE_MB=768`).
-- **Stability and memory**
-  - A leak of placed-texture view shapes that filled memory after ~40 minutes and halved the frame rate
-    (`VICTORY_PLACED_PAD_IGNORE`, `VICTORY_OWNERLESS_VIEWS`).
-  - Stale descriptor tables reused across lists cut at waits (`VICTORY_CUT_TABLES`).
-  - Noisy/flickering faces (pool pages given back while textures still showed them).
-  - Freezes from big batch page mappings (`VICTORY_SOFT_VIEWS=copies`), smaller page sections (`VICTORY_SECTION_PAGES`).
-- **Picture**
-  - Dark square tiles on water (`VICTORY_LOOPS_WAVE`, `VICTORY_LDS_FIRST_INIT`).
-  - A band at the bottom of the screen from compute groups over the 65,535 limit (`VICTORY_GROUPS_SPLIT=2`).
-  - Rooms too dark without ray tracing: the ambient light stand-in is on, with a fixed depth lookup
-    (`VICTORY_AMBIENT=0.8`, `VICTORY_AMBIENT_AIR=1.5`, `VICTORY_AMBIENT_MOST=2`).
-  - Streamed textures that changed without notice are re-checked while shown (`VICTORY_TEX_RECHECK`).
-  - DLSS DLAA in place of the game's upscaler (`VICTORY_DLSS=dlaa`).
-- **Sound and input**
-  - TVs, radios and phone calls are heard (audio DSP mono convolution, `VICTORY_DSP_CONVOLVE`; `VICTORY_OPUS_RESULT`).
-  - Native keyboard and mouse with live-editable keys.
+## Measured
 
-## How it works (the hooks)
+RTX 5070 Ti 16 GB, Ryzen 7 9800X3D, 32 GB, Windows 11, driver 610.47, diagnostics build, native 1440p
+output, ray tracing off, hooks off. Measured standing on the dock after loading a save.
 
-The console has one pool of memory shared by CPU and GPU; a PC has RAM and VRAM. OP-lite keeps the game's memory where the
-game expects it and gives the GPU copies of what each submission reads:
+| | ms / frame | fps |
+|---|---|---|
+| `scarlett-fox` bc264a4 (when it didn't crash) | 120–130 | ~8 |
+| + upload pool (no more address-space stalls) | ~45 | ~22 |
+| + copy-back limit 256 KiB (copy-back 23 → 1 MB a frame) | ~36–37 | **26–27** |
+| walking / driving | ~50 | ~20 |
+| heavy inland scenes | ~48 | ~21 |
 
-- **Write tracking:** the game's memory is watched with page guards and Windows write-watch; only pages written since the
-  last submission are copied (`refresh`), on several threads.
-- **Card copies and copy-back:** buffers the GPU writes are compared on the card and only changed bytes come back into the
-  game's memory, on a relay thread (`VICTORY_RELAY`, `VICTORY_WIDE_BACK`, `VICTORY_CARD_STEPS`).
-- **Submissions:** the game's command lists are recorded into our own D3D12 lists, joined and sent by a thread of ours
-  (`VICTORY_ASYNC_SUBMIT`, `VICTORY_JOIN_PARTS`, `VICTORY_QUEUE_MARKS`).
-- **Descriptors:** the game's descriptor tables are memoized and filled off the recording threads
-  (`VICTORY_TABLE_MEMO`, `VICTORY_FILL_ASIDE`).
-- **Textures:** uploaded on a copy queue of their own, de-tiled and re-checked while shown; a slot shows a texture only
-  after its upload ran.
-- **Shaders:** the console's shaders are translated to DXIL; wave64 programs run on 32-wide NVIDIA waves
-  (`VICTORY_WAVE_PAIRS_FIRST`, `VICTORY_LOOPS_WAVE`); pipelines are compiled on worker threads and kept in a library.
-- **Memory mapping:** the game's batch page mappings are kept as copies mapped only when touched; pool pages are given
-  back when nothing shows them.
-- **Ray tracing:** the console's BVH node test is emulated in the shader; the game's own structure builder runs translated.
+It's now GPU-bound (~92% load): the translated shaders at 1440p are the limit, not the layer.
 
-Every `VICTORY_...` switch is described in a comment where it is read. Upstream commands and debugging switches:
-[docs/README-fxceless.md](docs/README-fxceless.md).
+## What was done, and why
 
-## Best settings
+### 1. The upload crash on NVIDIA: an address-space pool
+**The problem.** The layer keeps its upload arenas and its "memory by address" directory inside the
+[4 GiB, 2^37) range, so the card can address them with the title's own 37-bit pointers. On NVIDIA the
+driver starts **CUDA inside every D3D12 process** (nvcuda64 comes in with NvPresent64 / nvppex / nvspcap64).
+`cuInit` reserves ~36 GB + 20 GB (+8 GB) of that range, plus a 4 GB block at `0x1f00000000`. The title then
+takes ~52 GB of its own (two 24 GB reservations), and the range is **full**.
 
-The full list is in [scripts/play-best.ps1](scripts/play-best.ps1). Everything new is off by default in the code and
-turned on only by that script, so the plain build behaves like the base.
+From then on every upload's `VirtualAlloc2` fails with OS error 8. Each failed search walks the whole range
+under the kernel's address-space lock, which stalls title threads (hence 120 ms frames). Eventually an
+upload gets nothing back and the game dies with `D3D12 XDXR Error: Failed to allocate upload buffer`. This is
+why the same exe "works for everyone on the forums" but not on some PCs: it depends on what the driver
+reserves on that machine.
 
-## Known issues
+**The fix** (`crates/victory-gpu/src/upload.rs`):
+- **Upload pool.** 4096 MB of address space reserved top-down early, stepping down to 2048 / 1024 / 512 if it
+  doesn't fit. Uploads commit 64 KiB blocks from it. Set the size with `VICTORY_UPLOAD_POOL_MB` (`0` turns it off).
+- **Failure cache.** A failed search is not retried for 5 s, so no more lock storms.
+- **Heap fallback.** If both of those fail, the upload goes to process memory instead of returning null, so
+  the game keeps going (with a rate-limited warning).
+- **Ordering matters.** In builds with Streamline / DLSS the pool must be reserved **after** Streamline has
+  the device. Taking CUDA's 4 GB slot first crashes CUDA (`0xc0000005` in nvcuda64), Streamline fails and the
+  scene goes black. This branch has no DLSS, so it reserves the pool before the host device.
 
-- Some close-up terrain renders black (the terrain virtual-texture cache stays empty); the far version is fine.
-  `VICTORY_PRECOMPILED=1` (the game's own precompiled compute pipelines) is an untested option against it.
-- Floors indoors look too shiny without ray tracing.
-- The busiest scenes (city, chases) are still around 55-65 ms; the limit is CPU-side copying of the game's memory.
-- Ray tracing works but is slow (software BVH walk).
-- The first start of a new build stutters while pipelines compile.
+### 2. Copy-back limit (from clankenjoyer/scarlet-fps)
+Shader writes to big ranges were copied back into title memory every frame (~23 MB a frame).
+`VICTORY_GPU_BACK_MAX_KB=256` skips ranges over 256 KiB: copy-back drops to ~1 MB, 45 → 36 ms.
+`-BackMaxKB -1` copies everything back, as before.
+
+### 3. Writes beside the guards (on by default)
+`VICTORY_COPY_BESIDE=1` / `VICTORY_STORE_BESIDE=1`: title writes next to a write guard no longer open the
+whole guarded block. Guard-lock waits went from 38 to 8 ms a frame.
+
+### 4. Water light programs left out
+The two water light shaders (`5dc3b25986622949`, `6f225b641c5b0708`) put dark slabs on the water on NVIDIA.
+They're skipped through `VICTORY_SKIP_PIPELINES`, which now works in every build, not only diagnostics.
+This is a **workaround**: the water turns flat steel-blue. The real fix is in other forks (see Known problems).
+
+### 5. Port constants (from Yaekai, opt-in)
+`VICTORY_PORT_CONSTANTS=1` lets the card use the title's 32-bit graphics heap in place. It's slower on this
+PC (150 ms a frame, the card reads it over the bus), so it's off by default. `-PortConstants` turns it on.
+
+### 6. Diagnostics
+- `VICTORY_RANGE_MAPS=1`: logs a map of [4 GiB, 2^37), with the loaded modules, at key moments (first upload,
+  before/after the host device). The map at a failed search is always logged. Off by default, because module
+  paths include your user folder.
+- `VICTORY_PROBE_CUDA=1`: starts CUDA on its own before the host device, with maps around it, to see exactly
+  what the driver takes.
+- `scripts/measure.ps1`: a measured run. Everything the layer prints goes to `runs\measure-<date>-<time>.log`.
+
+## Launcher switches (`scripts/play-scarlett.ps1`)
+
+On by default: upload pool, writes beside guards, copy-back limit 256 KiB, water programs skipped.
+
+| Switch | What it does |
+|---|---|
+| `-Game <folder>` | your dump (remembered) |
+| `-Build diag\|release` | which build to run (diag is the measured one) |
+| `-NoBeside` | turn off writes beside guards |
+| `-BackMaxKB n` | copy-back limit in KiB, `-1` = off |
+| `-NoWaterFix` | draw the two water light programs again |
+| `-RefreshEach` | refresh host copies at each use (picture fix for stretched meshes; may cost time) |
+| `-PortConstants` | Yaekai's in-place graphics heap (slower here) |
+| `-Hooks` | memory hooks: ~10–15 ms faster, a few small textures can show old contents briefly |
+| `-RayTracing` | the title's own ray tracing (much slower) |
+| `-AutoStart` | press through the start screens |
+| `-Extra "A=1;B=2"` | any environment settings, applied last |
+
+The launcher prints a `Switches:` line at start so logs show what a run used.
+
+## Known problems
+
+- **Water:** flat steel-blue with the workaround; dark slabs without it. The proper fix runs the 64-lane
+  programs correctly on 32-lane waves, with a tile slot per lane (fxceless/victory-fork `cd93552`,
+  trustno1's VIctory-NVIDIA `64d4931`). It isn't ported here yet.
+- **Blocky black-and-white shading** on dock planks and boat decks.
+- **Black sun disc** in some skies.
+- **No DLSS / frame generation** in this branch. If it's added, the upload pool must move after
+  Streamline gets the device (see 1).
+- **GPU-bound** around 26 fps at 1440p. The title's Series X path outputs 4K, so this branch patches it to
+  native 1440p; 1080p (Series S mode) is lighter.
+- **Recording / overlays:** NVIDIA's capture only records the desktop, not the game window.
+- **First session stutters** while the driver builds its own pipeline cache. Later sessions are smoother.
+
+## Where things are
+
+| | |
+|---|---|
+| `crates/victory-gpu/src/upload.rs` | upload pool, failure cache, heap fallback, range maps, CUDA probe |
+| `crates/victory-gpu/src/host.rs` | pool/map calls around device creation, copy-back limit |
+| `crates/victory-hle/src/modules/xmem.rs` | pool reserved before the title's first big reservation |
+| `crates/victory-gpu/src/port.rs`, `inplace.rs` | Yaekai's port constants |
+| `crates/victory-gpu/src/pipeline.rs`, `draw.rs` | pipeline skip in every build |
+| `scripts/play-scarlett.ps1`, `scripts/measure.ps1` | launcher and measured runs |
+
+Commits on top of `bc264a4` say where each change comes from (`git log bc264a4..`).
 
 ## Credits
 
-This is a tree of other people's work with more on top. Commits taken from elsewhere name their source.
-
-- **[VIctory](https://github.com/Marvisak/VIctory)** by Marvisak and contributors: loader, runtime services, D3D12 back end, shader recompiler.
-- **[cool_fox](https://github.com/codec-d/cool_fox)** by codec-d: the base this fork is built on.
-- **fxceless/victory-fork**, **avatarmanz (VIctory-7900XTX)**, **DexNom**, **Belobug**, **myokex**, **Geckomacabre**,
-  **cxy0072019-sketch**: earlier work this tree carries.
-- **[VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA)** (trustno1-coder): audio DSP convolution (PR #77),
-  placed-view leak fix, open host lists.
-- **Dolores / Whiplash** (Trexies): the ambient stand-in depth lookup fixes.
-- **[victory-memory-stack](https://github.com/skornuta/victory-memory-stack)** (skornuta), **VIctoryUnified**, **AnyXboxX**,
-  **XCL**: read for ideas (texture re-check schedule, host-read wait, guard-free write tracking).
-- The **K&M kit** (Vertex native keyboard & mouse) for the input code.
-- This fork's changes were made with [Claude Code](https://claude.com/claude-code).
+This is other people's work with a little on top. See **[CREDITS.md](CREDITS.md)**: Marvisak and the VIctory
+contributors, fxceless, avatarmanz, codec-d, the Scarlett branch authors, Yaekai, clankenjoyer, and everyone
+the upstream credits name. This branch's changes were made with [Claude Code](https://claude.com/claude-code).
 
 ## License
 
-GPL-3.0-or-later, as VIctory. See [LICENSE](LICENSE); the one file that is not covered is named in
-[docs/asset-policy.md](docs/asset-policy.md).
+GPL-3.0-or-later, as VIctory. See [LICENSE](LICENSE).

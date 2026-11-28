@@ -18,7 +18,7 @@
 #              moment. Off by default until that is fixed.
 # -NoPrecompile  skip the step below
 # -OnlyPrecompile  do the step below and stop, without starting the game
-# ROBBIE wip-perf (measured 2026-11-27 on an RTX 5070 Ti / 9800X3D, standing on the dock after loading a save:
+# wip-perf (measured 2026-11-27 on an RTX 5070 Ti / 9800X3D, standing on the dock after loading a save:
 # 120-130 ms a frame before, 36 ms after; the upload pool itself is in the build, VICTORY_UPLOAD_POOL_MB):
 # -NoBeside      the title's writes next to the write guards open the guarded block, as before (on by default:
 #                VICTORY_COPY_BESIDE=1, VICTORY_STORE_BESIDE=1; guard-lock waits 38 -> 8 ms a frame)
