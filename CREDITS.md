@@ -1,5 +1,7 @@
 # Credits
 
+**HotScarlett** is a continuation of the forks below, and nearly all of the layer is their work.
+
 The git history is kept intact. Commits taken from elsewhere name the source commit and keep their author.
 
 ## Lineage
@@ -11,7 +13,8 @@ Marvisak/VIctory
          └─ codec-d/cool_fox (f4b48ad)
              └─ Scarlett branch, scarlett-fox (bc264a4)
                  ├─ OP-lite (Op-lite, 2026-11-28)
-                 │   └─ this branch, oplite-wip
+                 │   └─ oplite-wip
+                 │       └─ HotScarlett
                  └─ wip-perf
 ```
 
@@ -22,11 +25,11 @@ Marvisak/VIctory
 - **[avatarmanz/VIctory-7900XTX](https://github.com/avatarmanz/VIctory-7900XTX)**: the base of cool_fox.
 - **[codec-d/cool_fox](https://github.com/codec-d/cool_fox)**: the base of the Scarlett branch.
 - **The Scarlett branch (`scarlett-fox`) authors**: Series X mode, the memory hooks, shaders translated ahead,
-  the launcher. Its full write-up is in [docs/README-scarlett-fox.md](docs/README-scarlett-fox.md).
+  the launcher. Its full write-up is in [docs/history/README-scarlett-fox.md](docs/history/README-scarlett-fox.md).
 
 - **[Op-lite](https://github.com/Op-lite)**: the Scarlett branch and its continuation OP-lite, this
   branch's base (speed, memory and picture fixes, DLSS through Streamline, audio, keyboard and mouse;
-  see [docs/README-oplite.md](docs/README-oplite.md) for its own credits).
+  see [docs/history/README-oplite.md](docs/history/README-oplite.md) for its own credits).
 
 ## Taken into this branch
 
@@ -48,10 +51,15 @@ Marvisak/VIctory
 - **[XCL](https://github.com/ivall/xcl)** (GPL-2.0-only) was read for how the same title behaves under another
   layer. None of its code is here.
 
-## This branch
+## HotScarlett
 
-The upload pool, failure cache, heap fallback, range diagnostics, CUDA probe, launcher switches and the
-measurements were made with [Claude Code](https://claude.com/claude-code) and tested on an RTX 5070 Ti PC.
+Made with [Claude Code](https://claude.com/claude-code) and tested on an RTX 5070 Ti PC:
+
+- the name, the launcher with `settings.txt`, the stats panel, and DLSS at the stock 4K output;
+- the upload pool, its failure cache and the heap fallback (the `Failed to allocate upload buffer` crash);
+- the ports of the water fixes to this line: fxceless's water tile slots (`cd93552`, kept under fxceless's
+  name) and console thread ids from a group counter after trustno1 (`854f57f`);
+- the measurements in [docs/history/README-wip-perf.md](docs/history/README-wip-perf.md).
 
 If you're one of the authors above and something is credited wrong or missing, open an issue and it will be
 fixed.

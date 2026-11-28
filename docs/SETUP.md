@@ -1,157 +1,93 @@
-# Setup and usage, step by step
+# HotScarlett in detail
 
-Everything below is typed in **PowerShell**, as a normal user (not administrator).
+The [README](../README.md) is enough to play. This page is for when something goes wrong, for testers, and for
+the curious.
 
-## 1. Install the tools (once)
+## What a start does
 
-| What | Why | Command |
-|---|---|---|
-| Git | to download this repository | `winget install Git.Git` |
-| Rust (rustup) | the compiler; the exact version is pinned in `rust-toolchain.toml` and installed automatically on the first build | `winget install Rustlang.Rustup` |
-| Visual Studio C++ Build Tools + Windows SDK | the linker and Windows headers Rust needs | see below |
+`Play-HotScarlett.cmd` runs `scripts\hotscarlett.ps1`, which does these steps in order:
 
-```powershell
-winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-```
+1. **Settings.** It reads `settings.txt`. On the first start, it copies `settings.example.txt` to make it.
+2. **Game folder.** If `game =` is empty, it shows a folder picker and saves your choice.
+3. **Build.** It runs
+   `cargo build --profile diagfast -p victory --features diagnostics,mimalloc --locked`.
+   - Cargo rebuilds only what changed. With nothing changed, this takes a second or two.
+   - The first build also downloads the exact Rust version pinned in `rust-toolchain.toml`.
+   - The result is `target\diagfast\hotscarlett.exe`.
+4. **Shaders ahead.** On the first start, after a new build, and after switching ray tracing, it translates
+   every shader in `shaders.rpf` before the game opens: a few minutes. They're kept in the cache, so later
+   starts skip this.
+5. **Game settings.** It sets the game's saved screen and interface size to the output size (3840×2160, or
+   1920×1080 in Series S mode), so the interface fits. It saves the original once, as `settings.xml.bak`.
+6. **Start.** It starts the game with the tuned settings for the layer.
 
-Close and reopen PowerShell after installing, so the new commands are found. Check with `git --version` and
-`cargo --version`.
-
-You also need an up-to-date NVIDIA driver and your **own dump** of the game (a folder with
-`game_scarlett_master.exe`, `shaders.rpf` and so on).
-
-## 2. Download the source
-
-```powershell
-cd $HOME\Desktop
-git clone https://github.com/<owner>/<repo>.git victory-scarlett-wip
-cd victory-scarlett-wip
-```
-
-## 3. Build
-
-```powershell
-cargo build --profile diag -p victory --features diagnostics --locked
-```
-
-- `--profile diag`: an optimized build that keeps debug info and the performance counters. All the numbers in
-  the README are from this build, and it's the launcher's default.
-- `-p victory`: build only the `victory.exe` app.
-- `--features diagnostics`: turns on the frame and memory statistics in the log.
-- `--locked`: use the exact dependency versions in `Cargo.lock`.
-
-The first build downloads the toolchain and dependencies and takes several minutes. Later builds only
-recompile what changed. The result is `target\diag\victory.exe`.
-
-Optional, a slimmer build without the statistics:
-
-```powershell
-cargo build --release -p victory --locked
-```
-
-Run it with `-Build release` (see below).
-
-## 4. First start
-
-```powershell
-.\scripts\play-scarlett.ps1 -Game 'D:\Games\YourDump'
-```
-
-This is what happens:
-1. The game folder is saved in `game-folder.txt`, so later starts don't need `-Game`.
-2. **Shaders are translated ahead.** A console window counts through all the game's shaders, which takes a
-   few minutes. This happens only on the first start, after a change to the shader translator, or after
-   `-RayTracing` / `-NoProbeRays` is switched.
-3. The game starts. A `Switches:` line in the console shows the settings in use.
-
-The first session stutters a little while the NVIDIA driver builds its own pipeline cache. The second
-session is smoother.
-
-Instead of PowerShell you can drag the game folder onto `Play-Scarlett.cmd` once, and double-click it after
-that.
-
-## 5. Everyday use
-
-```powershell
-.\scripts\play-scarlett.ps1                  # play with the defaults
-.\scripts\play-scarlett.ps1 -AutoStart       # skip the start screens (new game, no save)
-.\scripts\play-scarlett.ps1 -Hooks           # ~10-15 ms faster; small textures can flash old contents
-.\scripts\play-scarlett.ps1 -Build release   # run the release build
-```
-
-Controls: an Xbox controller works. On the keyboard: W A S D move, I J K L camera, Enter = A,
-Backspace = B, Z / C = triggers, Q / E = bumpers, arrows = D-pad, Esc = Menu, Tab = View.
-
-## 6. Switches, in plain words
-
-| Switch | Use it when |
-|---|---|
-| `-NoWaterFix` | you want the real water shaders back (dark slabs on NVIDIA) |
-| `-BackMaxKB -1` | something looks wrong and you want to rule out the copy-back limit (slower) |
-| `-BackMaxKB 1024` | try a looser limit |
-| `-NoBeside` | rule out the writes-beside-guards change |
-| `-RefreshEach` | meshes look stretched |
-| `-PortConstants` | test Yaekai's in-place heap (slower on most PCs) |
-| `-RayTracing` | the game's own ray tracing (much slower) |
-| `-NoProbeRays` | the base's lighting (bushes and trees glow violet) |
-| `-NoPrecompile` / `-OnlyPrecompile` | skip, or only run, the shader step |
-| `-Cache <folder>` / `-Data <folder>` | caches or saves somewhere else |
-| `-Extra "NAME=value;NAME=value"` | set any environment variables |
-
-Useful `-Extra` settings:
-
-| Setting | What it does |
-|---|---|
-| `VICTORY_UPLOAD_POOL_MB=2048` | a smaller upload pool (default 4096; `0` turns it off) |
-| `VICTORY_RANGE_MAPS=1` | log the address-range map at key moments (logs contain your user folder) |
-| `VICTORY_PROBE_CUDA=1` | start CUDA on its own first and log what it reserves |
-| `VICTORY_LOG=warn` | a quieter log |
-
-Example: `.\scripts\play-scarlett.ps1 -Extra "VICTORY_UPLOAD_POOL_MB=2048;VICTORY_LOG=warn"`
-
-## 7. Measuring
-
-```powershell
-.\scripts\measure.ps1                  # baseline
-.\scripts\measure.ps1 -BackMaxKB -1    # any play-scarlett.ps1 switches
-```
-
-The game window's console stays empty: everything goes to `runs\measure-<date>-<time>.log`. Play about two
-minutes in one spot, then close the game. Every 5 seconds the log has a frame line (fps, ms per frame,
-copies, copy-back) plus memory lines. Compare two logs to see whether a switch helps.
-
-## 8. Updating
-
-```powershell
-git pull
-cargo build --profile diag -p victory --features diagnostics --locked
-.\scripts\play-scarlett.ps1
-```
-
-The shader cache is kept unless the shader translator changed, in which case the launcher re-translates by
-itself.
-
-## 9. Where things are kept
+## Where things are
 
 | What | Where |
 |---|---|
-| Shader and pipeline cache | `%LOCALAPPDATA%\victory-scarlett\cache` |
-| Saves | `%LOCALAPPDATA%\victory-scarlett\data` |
-| Game folder remembered | `game-folder.txt` in the repo folder (not committed) |
-| Measured runs | `runs\` in the repo folder (not committed) |
+| The program | `target\diagfast\hotscarlett.exe` in the HotScarlett folder |
+| Shader and pipeline cache | `%LOCALAPPDATA%\HotScarlett\cache`. Delete it only to force a full re-translation |
+| Saves and the game's settings | `%LOCALAPPDATA%\victory\data` |
+| Logs | `%LOCALAPPDATA%\victory\logs` |
+| Your settings | `settings.txt` in the HotScarlett folder (not in git) |
 
-To force the shaders to translate again, delete `scarlett-shaders-ahead.txt` in the cache folder. To start
-clean, delete the whole cache folder.
+## Builds
 
-## 10. Troubleshooting
+| Profile | Command | Use |
+|---|---|---|
+| `diagfast` (default) | `cargo build --profile diagfast -p victory --features diagnostics,mimalloc --locked` | Playing and testing. It's the fastest build (whole-program optimisation) and it has the panel and logs. |
+| `diag` | `cargo build --profile diag -p victory --features diagnostics --locked` | Quicker to build while changing code. |
+| `release` | `cargo build --release -p victory --features mimalloc --locked` | No panel and no logs. |
 
-| Symptom | Try |
-|---|---|
-| `No ...victory.exe. Build it first` | run the build command in step 3 |
-| `linker link.exe not found` | the C++ Build Tools are missing; redo step 1 and reopen PowerShell |
-| Scripts are blocked | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, or use `Play-Scarlett.cmd` |
-| `Failed to allocate upload buffer` | shouldn't happen in this branch. Run with `-Extra "VICTORY_RANGE_MAPS=1"` and check the log for `upload pool` lines |
-| Black world, but the menu and map render | a DLSS / Streamline build with the pool in the wrong order (not this branch); see README section 1 |
-| Missing or wrong faces in the first session | the shaders weren't translated ahead; don't use `-NoPrecompile` |
-| Very low fps | make sure the game runs on the NVIDIA card, not integrated graphics, and that you built `diag` or `release`, not a debug build |
-| Water looks flat blue | expected (workaround); see Known problems in the README |
+To start a particular build, use `Play-HotScarlett.cmd -Build diag`.
+
+## Options for testing
+
+Everything in `settings.txt` can also be given on the command line, and the command line wins. There are more
+options for testing the layer, all listed at the top of `scripts\hotscarlett.ps1`. For example:
+
+```powershell
+.\Play-HotScarlett.cmd -SeriesS                    # one start in Series S mode
+.\Play-HotScarlett.cmd -Dlss performance -Panel    # DLSS performance, panel on
+.\Play-HotScarlett.cmd -Extra "VICTORY_TEX_RECHECK=0"   # any VICTORY_ setting
+.\Play-HotScarlett.cmd -Bare                       # none of the tuned settings: an A/B test
+.\Play-HotScarlett.cmd -NoBuild                    # use the exe as it is
+```
+
+## Measuring
+
+```powershell
+.\scripts\measure.ps1             # any hotscarlett.ps1 options can follow
+```
+
+It writes everything the layer prints into `runs\measure-<date>-<time>.log`. While it runs, the console window
+stays empty. Play for about two minutes in one place, then close the game.
+
+The log gets a frame line every 5 seconds: frames per second, milliseconds per frame, and where they went. To
+compare two settings, run the same spot of the same save twice.
+
+## Keyboard and mouse
+
+By default, the keyboard acts as a controller (the README lists the keys). OP-lite's native keyboard and mouse
+is also included: set `keys =` to a key file with lines like `KEY = INPUT_ACTION, ... | INPUT_MENU_ACTION, ...`.
+The format is described in [history/README-oplite.md](history/README-oplite.md). It's experimental.
+
+## Building from a clean PC, by hand
+
+```powershell
+winget install Git.Git
+winget install Rustlang.Rustup
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+# new PowerShell window
+git clone <this repository's address> HotScarlett
+cd HotScarlett
+cargo build --profile diagfast -p victory --features diagnostics,mimalloc --locked
+.\Play-HotScarlett.cmd
+```
+
+## Rules for contributors
+
+- **Never commit game files**, or anything made from them: caches, logs, dumps or captures. The `.gitignore`
+  and `cargo xtask policy` (also run by the pre-commit hook in `.githooks/`) guard this. See
+  [asset-policy.md](asset-policy.md).
+- A commit taken from another fork names its source commit and keeps its author.
