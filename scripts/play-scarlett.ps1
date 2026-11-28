@@ -7,6 +7,8 @@
 # -Build       diagfast (default when built: fat LTO, mimalloc), diag or release
 # -Dlss mode   DLSS through NVIDIA Streamline: dlaa, quality, balanced or performance (needs -Streamline or
 #              VICTORY_STREAMLINE_DIR: Streamline 2.14's bin\x64). The output is then 2560x1440 (OP-lite's patch)
+# -NativeKeys f  OP-lite's native keyboard and mouse with the key file f (native-keys.txt: KEY = INPUT_ACTION, ...
+#              | INPUT_MENU_ACTION, ...). Without it the keyboard is the stand-in pad (Enter = A, ...), as before
 # -Streamline  the folder with sl.interposer.dll, sl.common.dll, sl.dlss.dll and nvngx_dlss.dll
 # -Victory     another victory.exe than target\<Build>\victory.exe
 # -Cache       shader and pipeline caches (default: %LOCALAPPDATA%\victory-scarlett-op\cache). A first run fills them
@@ -53,6 +55,7 @@ param(
     [ValidateSet('diagfast', 'diag', 'release')][string]$Build = 'diagfast',
     [ValidateSet('', 'dlaa', 'quality', 'balanced', 'performance')][string]$Dlss = '',
     [string]$Streamline = $env:VICTORY_STREAMLINE_DIR,
+    [string]$NativeKeys = '',
     [string]$Victory = '',
     [string]$Cache = '',
     [string]$Data = '',
@@ -129,7 +132,6 @@ $set = [ordered]@{
     VICTORY_TEX_PASS_PREFETCH = '1'; VICTORY_UPLOAD_AHEAD = '1'; VICTORY_WAVE_PAIRS_FIRST = '1'; VICTORY_WIDE_BACK = '1'
     VICTORY_WIDE_MERGE = '1'; VICTORY_WIDE_TEXTURES = '1'; VICTORY_WORD_HASH = '1'; VICTORY_TEX_RECHECK = '1'
     VICTORY_AMBIENT = '0.8'; VICTORY_AMBIENT_AIR = '1.5'; VICTORY_AMBIENT_MOST = '2'
-    VICTORY_KEYBOARD_EVENTS = '1'; VICTORY_NATIVE_INPUT = '1'
 }
 if ($Bare) {
     # (-Bare) only the folders: every standing setting above off
@@ -145,6 +147,11 @@ if ($AutoStart) {
     $set.VICTORY_AUTO_INPUT = 'd>=15,rep(A,1,d<10),w3,d>=20,w1,rep(A,1,d>=35),w1.5,Down,w7,Down,w0.6,A,w1.5,A,w0.7,Down,w0.5,A,w0.7,Down,w0.5,A'
 }
 $tests = @()
+if ($NativeKeys) {
+    if (-not (Test-Path -LiteralPath $NativeKeys)) { throw "-NativeKeys: no file $NativeKeys" }
+    $set.VICTORY_KEYBOARD_EVENTS = '1'; $set.VICTORY_NATIVE_INPUT = '1'; $set.VICTORY_NATIVE_KEYS = (Resolve-Path -LiteralPath $NativeKeys).Path
+    $tests += 'NativeKeys'
+}
 if ($Dlss) {
     if (-not $Streamline -or -not (Test-Path -LiteralPath (Join-Path $Streamline 'sl.interposer.dll'))) {
         throw "-Dlss needs -Streamline <folder with sl.interposer.dll> (NVIDIA Streamline 2.14, bin\x64)"
