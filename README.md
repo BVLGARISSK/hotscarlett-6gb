@@ -12,6 +12,14 @@ Based on the `scarlett-fox` branch at `bc264a4` (its own README is kept as
 [docs/README-scarlett-fox.md](docs/README-scarlett-fox.md); everything there still applies). Full lineage and
 credits: [CREDITS.md](CREDITS.md).
 
+
+> **Branch `oplite-wip`:** this work now sits on top of **OP-lite** (Op-lite's own continuation of
+> the Scarlett branch, 2026-11-28: mimalloc and a fat-LTO build, faster guards, open lists, the
+> 40-minute memory leak fix, texture rechecks, DLSS through Streamline, audio, keyboard and mouse).
+> Its README is kept as [docs/README-oplite.md](docs/README-oplite.md). Build with
+> `cargo build --profile diagfast -p victory --features diagnostics,mimalloc --locked`; DLSS with
+> `.\scripts\play-scarlett.ps1 -Dlss quality -Streamline <Streamline 2.14 bin\x64>`.
+
 ---
 
 ## Quick start
