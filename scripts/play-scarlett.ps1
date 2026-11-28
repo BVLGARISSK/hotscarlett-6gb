@@ -173,7 +173,8 @@ if ($PortConstants) { $set.VICTORY_PORT_CONSTANTS = '1'; $tests += 'PortConstant
 # (from clankenjoyer/scarlet-fps 0009547) The title lays its interface out for the screen size saved in its
 # settings (settings.xml, resolutionFullscreen), not for the size it draws: saved at 4K by a Series X run, the
 # interface came out 1.5 times too big at DLSS's 2560x1440. That saved size is set to the output size (2560x1440
-# with DLSS, 1920x1080 in Series S mode, else 3840x2160); the file is kept once as settings.xml.bak.
+# with DLSS, 1920x1080 in Series S mode, else 3840x2160), and its interface size (uiResolution) too; the file
+# is kept once as settings.xml.bak.
 if (-not $KeepSettings) {
     $want = if ($Dlss) { '2560x1440' } elseif ($SeriesS) { '1920x1080' } else { '3840x2160' }
     $w, $h = $want -split 'x'
@@ -182,14 +183,17 @@ if (-not $KeepSettings) {
         if (-not (Test-Path -LiteralPath $xml)) { continue }
         try {
             $text = [System.IO.File]::ReadAllText($xml)
-            $re = [regex]'(<resolutionFullscreen>\s*<width value=")(\d+)(" />\s*<height value=")(\d+)'
-            $m = $re.Match($text)
-            if (-not $m.Success -or ($m.Groups[2].Value -eq $w -and $m.Groups[4].Value -eq $h)) { continue }
+            # The screen size and the interface's size (uiResolution), both
+            $new = $text
+            foreach ($tag in 'resolutionFullscreen', 'uiResolution') {
+                $re = [regex]('(<' + $tag + '>\s*<width value=")(\d+)(" />\s*<height value=")(\d+)')
+                $new = $re.Replace($new, { param($m) $m.Groups[1].Value + $w + $m.Groups[3].Value + $h }, 1)
+            }
+            if ($new -eq $text) { continue }
             $bak = "$xml.bak"
             if (-not (Test-Path -LiteralPath $bak)) { Copy-Item -LiteralPath $xml -Destination $bak }
-            $new = $text.Substring(0, $m.Index) + $m.Groups[1].Value + $w + $m.Groups[3].Value + $h + $text.Substring($m.Index + $m.Length)
             [System.IO.File]::WriteAllText($xml, $new, (New-Object System.Text.UTF8Encoding($false)))
-            Write-Host "Saved screen size $($m.Groups[2].Value)x$($m.Groups[4].Value) -> $want (interface layout; -KeepSettings: leave it)"
+            Write-Host "Saved screen and interface size -> $want (interface layout; -KeepSettings: leave it)"
         } catch {
             Write-Host "Could not set the saved screen size in ${xml}: $($_.Exception.Message)" -ForegroundColor Yellow
         }
