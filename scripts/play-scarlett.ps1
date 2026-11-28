@@ -10,6 +10,7 @@
 #              and is slow; faces can be missing in that first run and are right from the second.
 # -Data        saves (default: %LOCALAPPDATA%\victory-scarlett\data)
 # -RayTracing  the title's own ray tracing (VICTORY_BVH_BUILDER=1): better light, much slower. Off by default.
+# -Bare        none of the standing settings below: only the folders (an A/B test of all of them at once)
 # -SeriesS     Series S mode (--console series-s): 1080p output, lighter on the card and memory
 # -AutoStart   presses through the start screens by itself, for a fresh start with no save
 # -NoProbeRays the base's picture with ray tracing off: bushes, trees and palms glow violet. By default the
@@ -53,6 +54,7 @@ param(
     [switch]$RayTracing,
     [switch]$AutoStart,
     [switch]$SeriesS,
+    [switch]$Bare,
     [switch]$NoProbeRays,
     [switch]$ProbeRays,
     [switch]$Hooks,
@@ -140,6 +142,10 @@ $set = [ordered]@{
     # Draw set-up: only the table slots a program can read; texture-queue notes that change nothing skip its lock
     VICTORY_TABLE_NAMED_ONLY = '1'; VICTORY_QUEUE_MARKS = '1'
 }
+if ($Bare) {
+    # (-Bare) only the folders: every standing setting above off
+    foreach ($k in @($set.Keys)) { if ($k -notin 'VICTORY_GAME_DIR', 'VICTORY_CACHE_DIR', 'VICTORY_DATA_DIR') { $set.Remove($k) } }
+}
 if ($Hooks -and -not $NoHooks) {
     # The memory hooks
     $set.VICTORY_GPU_ONLY = '1'; $set.VICTORY_KNOWN_WRITES = '1'
@@ -150,6 +156,7 @@ if ($AutoStart) {
     $set.VICTORY_AUTO_INPUT = 'd>=15,rep(A,1,d<10),w3,d>=20,w1,rep(A,1,d>=35),w1.5,Down,w7,Down,w0.6,A,w1.5,A,w0.7,Down,w0.5,A,w0.7,Down,w0.5,A'
 }
 $tests = @()
+if ($Bare) { $tests += 'Bare' }
 if ($RefreshEach) { $set.VICTORY_REFRESH_ONCE = '0'; $tests += 'RefreshEach' }
 if (-not $NoBeside) { $set.VICTORY_COPY_BESIDE = '1'; $set.VICTORY_STORE_BESIDE = '1'; $tests += 'Beside' }
 if ($BackMaxKB -ge 0) { $set.VICTORY_GPU_BACK_MAX_KB = [string]$BackMaxKB; $tests += "BackMaxKB=$BackMaxKB" }
