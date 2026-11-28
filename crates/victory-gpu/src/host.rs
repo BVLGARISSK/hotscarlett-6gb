@@ -9959,7 +9959,8 @@ enum Touch {
     Refresh(usize, usize, usize),
     /// The copy is given to shaders.
     Write(usize),
-    /// Title memory is written.
+    /// Title memory is written (matched, not made by any step yet).
+    #[allow(dead_code)]
     Title,
     Nothing,
     /// Another part of the submission begins.
@@ -10712,7 +10713,6 @@ impl Batch {
 
     /// (`VICTORY_REFRESH_PAGES`) [`Batch::flush_all`] over the steps' ranges.
     fn flush_all_pages(&mut self) {
-        use std::sync::atomic::Ordering::Relaxed;
         let spans = std::mem::take(&mut self.refreshes);
         let runs = std::mem::take(&mut self.runs);
         let work: Vec<(std::sync::Arc<crate::shadow::Shadow>, Vec<(usize, usize)>, (usize, usize))> =

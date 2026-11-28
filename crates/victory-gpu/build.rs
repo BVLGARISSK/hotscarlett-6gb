@@ -25,14 +25,14 @@ fn watch(path: &Path) {
 }
 
 /// The commit the tree is at, short, shown on the panel so that reports name
-/// it: read from `.git` without running git, else from `COMMIT` (which
+/// it: read from `.git` without running git, else from `COMMIT.txt` (which
 /// `git archive` fills in, `export-subst`), else `dev`.
 fn commit(root: &Path, here: &Path) -> String {
     let short = |id: &str| {
         let id = id.trim();
         (id.len() >= 7 && id.bytes().all(|b| b.is_ascii_hexdigit())).then(|| id[..7].to_owned())
     };
-    let stamped = here.join("COMMIT");
+    let stamped = here.join("COMMIT.txt");
     watch(&stamped);
     let from_archive = || std::fs::read_to_string(&stamped).ok().and_then(|t| short(&t));
     let mut git = root.join(".git");

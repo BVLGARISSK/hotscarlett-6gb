@@ -102,7 +102,7 @@ pub(crate) static REFLECT_HOLDS: [std::sync::atomic::AtomicU64; 2] = [const { st
 /// (`VICTORY_REFLECT_FIX_TURNS=<seconds>`) The hold on and off by turns of that many seconds
 /// (the log says when), to compare one view both ways in one run; unset: always on.
 pub(crate) fn reflect_turn() -> bool {
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::AtomicU64;
     static TURN: OnceLock<u64> = OnceLock::new();
     static START: OnceLock<std::time::Instant> = OnceLock::new();
     static LAST: AtomicU64 = AtomicU64::new(u64::MAX);

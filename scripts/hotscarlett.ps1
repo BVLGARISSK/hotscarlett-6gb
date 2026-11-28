@@ -170,8 +170,11 @@ $cargo = Get-Command cargo -ErrorAction SilentlyContinue
 if (-not $NoBuild -and -not $given.ContainsKey('Program')) {
     if ($cargo) {
         if (-not (Test-Path -LiteralPath $Program)) {
-            Write-Host 'Building HotScarlett (the first build takes 5-15 minutes; later ones only rebuild what changed)...'
+            Write-Host 'Building HotScarlett: the first build takes 5-15 minutes.' -ForegroundColor Cyan
+        } else {
+            Write-Host 'Checking the build: a few seconds, or 5-15 minutes after an update (only what changed is rebuilt).' -ForegroundColor Cyan
         }
+        Write-Host 'The last step (victory-gpu, then the link) shows no progress for several minutes: it is working, not stuck.' -ForegroundColor Cyan
         Push-Location $root
         try { & cargo build --profile $Build -p victory --features $features --locked } finally { Pop-Location }
         if ($LASTEXITCODE -ne 0) { throw "The build failed (see above). The command was: $buildCommand" }
