@@ -14,8 +14,12 @@ PC and translates its graphics to Direct3D 12.
 
 ## Download
 
-Get the newest zip from **[Releases](https://git.ctag-cf.com/hotdaduska/hotscarlett/releases)**, or clone it with
-git (see the quick start below).
+This fork: **Code → Download ZIP** on [github.com/BVLGARISSK/hotscarlett-6gb](https://github.com/BVLGARISSK/hotscarlett-6gb),
+or clone it with git (see the quick start below). It holds only source code and scripts; the program is built on
+your PC. There is no prebuilt download.
+
+Upstream's zip (without this fork's changes) is on its
+[Releases](https://git.ctag-cf.com/hotdaduska/hotscarlett/releases) page:
 
 | Version | File | SHA-256 | VirusTotal |
 |---|---|---|---|
@@ -29,13 +33,14 @@ compare it with the hash above. The zip holds only source code and scripts; the 
 | | Minimum | Recommended |
 |---|---|---|
 | Windows | 10 or 11, 64-bit | 11 |
-| Graphics card | DirectX 12, 8 GB (use Series S mode) | NVIDIA RTX, 12 GB or more |
-| Memory | 16 GB (Series S mode) | 32 GB |
+| Graphics card | DirectX 12, 6 GB (Series S mode, see [docs/LAPTOP-6GB.md](docs/LAPTOP-6GB.md)) | NVIDIA RTX, 12 GB or more |
+| Memory | 16 GB (Series S mode); 32 GB with a 6 GB card | 32 GB |
 | Processor | 6 cores | 8 cores, recent |
 | Disk | 10 GB free for the build and shader cache | an SSD |
 
-Tested mostly on NVIDIA RTX 40 and 50 cards. AMD and Intel cards may work but are not tested in this fork:
-reports are welcome.
+Tested mostly on NVIDIA RTX 40 and 50 cards. 6 GB: one RTX 4050 Laptop (Series S + DLSS, about 11-13 fps); that
+card's own memory overflows into system RAM, so it needs 32 GB. AMD and Intel cards may work but are not tested
+in this fork: reports are welcome.
 
 ## Quick start
 
@@ -52,11 +57,12 @@ reports are welcome.
 2. **Get HotScarlett:**
 
    ```powershell
-   git clone https://git.ctag-cf.com/hotdaduska/hotscarlett.git HotScarlett
+   git clone https://github.com/BVLGARISSK/hotscarlett-6gb.git HotScarlett
    ```
 
 3. **Double-click `Play-HotScarlett.cmd`** in the HotScarlett folder. The first time, it asks for your dump's
-   folder.
+   folder. On a 6 GB card use `Play-HotScarlett-6GB.cmd` instead (set `game =` and `streamline =` in
+   `settings.txt`; see [docs/LAPTOP-6GB.md](docs/LAPTOP-6GB.md)).
 
 That's all. On the first start it asks how you want to start:
 
@@ -88,7 +94,7 @@ want, save, and start again.
 |---|---|---|
 | `game` | a folder | your dump (filled in for you on the first start) |
 | `prepare` | `yes` or `no` | build all graphics before playing (asked on the first start, see above) |
-| `console` | `x` or `s` | Series X: 3840×2160, best picture. Series S: 1920×1080, much lighter (8 GB cards, 16 GB RAM) |
+| `console` | `x` or `s` | Series X: 3840×2160, best picture. Series S: 1920×1080, much lighter (6-8 GB cards, 16 GB RAM) |
 | `dlss` | `off`, `quality`, `balanced`, `performance`, `dlaa` | NVIDIA RTX only, Series X mode. See [DLSS](#dlss) |
 | `streamline` | a folder | where NVIDIA Streamline is (needed for DLSS) |
 | `dlss_preset` | a letter, `K` by default | DLSS model; K is the newest |
@@ -157,7 +163,7 @@ RAM 25.1 GB  VRAM 10.1/14.9 GB  SHARED 5.2
 | The build fails | Make sure the C++ build tools are installed (step 1). Update with `git pull`, and try again. |
 | It compiles shaders at every start | Don't move or delete `%LOCALAPPDATA%\HotScarlett\cache`. Changing `ray_tracing` or updating HotScarlett makes it translate again, once. On NVIDIA, raise the driver's Shader Cache Size (see the quick start). |
 | `COMPILING SHADERS` shows in the game | A place or setting met for the first time (DLSS, Series S). Its pipelines are recorded, and built before the next start. |
-| Crash with "not enough memory resources" | Use `console = s`, and close other programs. 8 GB cards and 16 GB PCs need Series S mode. |
+| Crash with "not enough memory resources" | Use `console = s`, and close other programs. 6-8 GB cards and 16 GB PCs need Series S mode. |
 | Black or frozen window at first | Wait: the first start translates shaders. The window title shows progress. |
 | The interface is too big | Start once with the default settings: the launcher sets the game's saved screen size to match. |
 | Keyboard does nothing | Click into the game window first. Enter is A. |

@@ -88,7 +88,7 @@ winget install Git.Git
 winget install Rustlang.Rustup
 winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 # new PowerShell window
-git clone https://git.ctag-cf.com/hotdaduska/hotscarlett.git HotScarlett
+git clone https://github.com/BVLGARISSK/hotscarlett-6gb.git HotScarlett
 cd HotScarlett
 cargo build --profile diagfast -p victory --features diagnostics,mimalloc --locked
 .\Play-HotScarlett.cmd

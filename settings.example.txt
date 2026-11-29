@@ -10,7 +10,7 @@ game =
 
 # Console the game runs as:
 #   x = Series X: 3840x2160 output, the best picture (needs a strong card: 12 GB+ VRAM recommended)
-#   s = Series S: 1920x1080 output, lighter (try this on 8 GB cards or with 16 GB RAM)
+#   s = Series S: 1920x1080 output, lighter (try this on 6-8 GB cards or with 16 GB RAM)
 console = x
 
 # DLSS, NVIDIA RTX cards only: off, quality, balanced, performance or dlaa.
