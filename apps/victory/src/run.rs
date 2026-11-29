@@ -358,6 +358,16 @@ fn patch_1440p(prepared: &mut victory_loader::PreparedImage, series_x: bool) -> 
         None
     };
     if !series_x {
+        // Series S is on its FidelityFX path already (shipping FSR4, 1280x720 -> 1920x1080): DLSS takes that
+        // dispatch at the title's own sizes, nothing in the image is patched (quality is the matching 2/3 ratio).
+        if let (false, Some(m)) = (asked_1440p, asked.mode) {
+            if victory_hle::streamline::init(&asked) {
+                println!("display        Series S stock 1920x1080 output, scene 1280x720 through its FidelityFX path, DLSS {} in place of FSR4", m.name());
+            } else {
+                println!("display        DLSS not active (see the log); Series S runs as stock (FSR4)");
+            }
+            return None;
+        }
         return refuse("the 1440p output is for the Series X profile only".into());
     }
     let hash = prepared.original_hash.to_hex();

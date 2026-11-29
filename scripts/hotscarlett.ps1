@@ -254,13 +254,14 @@ if ($NativeKeys) {
     $set.VICTORY_KEYBOARD_EVENTS = '1'; $set.VICTORY_NATIVE_INPUT = '1'; $set.VICTORY_NATIVE_KEYS = (Resolve-Path -LiteralPath $NativeKeys).Path
     $tests += 'NativeKeys'
 }
-if ($Dlss -and $SeriesS) { Write-Warning 'DLSS is for Series X mode only: starting without it.'; $Dlss = '' }
+# Series S: DLSS takes the title's own FSR4 (1280x720 -> 1920x1080), no image patch (apps/victory/src/run.rs).
 if ($Dlss) {
     if (-not $Streamline -or -not (Test-Path -LiteralPath (Join-Path $Streamline 'sl.interposer.dll'))) {
         throw "DLSS needs NVIDIA Streamline: download it from https://github.com/NVIDIA-RTX/Streamline/releases, unzip it, and put its bin\x64 folder (the one with sl.interposer.dll) on the ""streamline ="" line of settings.txt"
     }
     $set.VICTORY_DLSS = $Dlss; $set.VICTORY_STREAMLINE_DIR = $Streamline; $tests += "DLSS=$Dlss"
-    if ($DlssOutput -eq '4k') { $set.VICTORY_DLSS_OUTPUT = '4k'; $tests += 'output 4K' } else { $tests += 'output 1440p' }
+    if ($SeriesS) { $tests += 'output 1080p (Series S)' }
+    elseif ($DlssOutput -eq '4k') { $set.VICTORY_DLSS_OUTPUT = '4k'; $tests += 'output 4K' } else { $tests += 'output 1440p' }
     if ($DlssPreset) { $set.VICTORY_DLSS_PRESET = $DlssPreset.ToUpper(); $tests += "preset $($DlssPreset.ToUpper())" }
 }
 if ($Bare) { $tests += 'Bare' }
@@ -318,7 +319,8 @@ $have = if (Test-Path -LiteralPath $mark) { Get-Content -LiteralPath $mark -Tota
 if (-not $NoPrecompile -and $have -ne $stamp) {
     if (Test-Path -LiteralPath $rpf -PathType Leaf) {
         Write-Host 'Translating the game''s shaders ahead: a few minutes, once per build and setting. Later starts skip this.'
-        & $Victory shaders $rpf
+        # (This PC freezes under all-core load: at most 6 jobs.)
+        & $Victory shaders --jobs 6 $rpf
         if ($LASTEXITCODE -eq 0) {
             Set-Content -LiteralPath $mark -Value $stamp -Encoding utf8
         } else {
@@ -333,7 +335,7 @@ $console = if ($SeriesS) { 'series-s' } else { 'series-x' }
 # 5. Graphics prepared ahead: the game's pipelines built before it starts, in processes of their own (a driver
 # compiler that crashes costs one pipeline, not the game). The first start learns them by booting the game once.
 if (-not $NoPrecompile -and $prepare -eq 'no') {
-    & $Victory warm --used
+    & $Victory warm --used --jobs 4
     if ($LASTEXITCODE -ne 0) { Write-Warning 'Preparing the graphics did not finish; what is missing compiles while playing.' }
 }
 if (-not $NoPrecompile -and $prepare -eq 'yes') {
