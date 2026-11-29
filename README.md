@@ -9,6 +9,9 @@ PC and translates its graphics to Direct3D 12.
 > **No game files are included, and none will be shared.** You need your own dump: a folder with
 > `game_scarlett_master.exe` and `shaders.rpf` in it.
 
+> **This fork** adds DLSS in Series S mode and a launcher for 6 GB laptop cards, with measurements:
+> [docs/LAPTOP-6GB.md](docs/LAPTOP-6GB.md). Upstream: [hotdaduska/hotscarlett](https://git.ctag-cf.com/hotdaduska/hotscarlett).
+
 ## Download
 
 Get the newest zip from **[Releases](https://git.ctag-cf.com/hotdaduska/hotscarlett/releases)**, or clone it with
